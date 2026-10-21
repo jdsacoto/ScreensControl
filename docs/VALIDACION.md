@@ -1,0 +1,98 @@
+# Validación de ScreensControl 0.6
+
+Este documento reúne comprobaciones realizadas el 21 de octubre de 2026 y distingue la versión correspondiente a cada prueba. Las pruebas físicas históricas se realizaron en la pantalla Retina integrada, con el proveedor de brillo nativo Apple. No había monitores externos accesibles desde la app durante esas pruebas. En 0.6 se comprobó el registro de inicio de sesión; no se repitieron las pruebas físicas ni se reinició el Mac.
+
+La actualización 0.4.1 muestra los nombres de pantalla proporcionados por macOS y aclara la recuperación por cambios de monitores externos. Si macOS no informa un modelo específico, puede aparecer un nombre genérico. La recuperación observa la desaparición y reaparición de monitores; no determina si el cable es HDMI, USB-C a DisplayPort u otro. Las comprobaciones reales descritas abajo corresponden a las versiones indicadas; la recuperación mediante reconexión física y los controles de monitores externos siguen pendientes de validación.
+
+En 0.4.1 se comprobaron la ventana y el panel superior: las instrucciones usan «monitor externo» y la sección de nombres muestra «Ningún monitor externo conectado» en este equipo. El inventario de recuperación utiliza pantallas online de CoreGraphics para incluir también salidas duplicadas y en reposo; los nombres proceden de macOS o de un nombre ya conocido de la misma pantalla, con «Monitor externo» como alternativa. No había hardware externo para comprobar esos modos físicamente.
+
+Durante la actualización a 0.4.1, sustituir la compilación con firma local hizo que la nueva instancia volviera a requerir Monitorización de entrada aunque Ajustes del Sistema mantenía su switch activado. Con autorización expresa del usuario y autenticación local de macOS, se retiró el registro anterior y se añadió la copia de esa versión de `dist/ScreensControl.app`. La comprobación en ese momento confirmó «Recuperación con tecla de brillo activa», color neutral de 6500 K, imagen visible y modo global apagado desactivado. La prueba física de tres pulsaciones descrita abajo corresponde a 0.4; no se repitió el apagado físico en aquella actualización de textos e inventario.
+
+## Pruebas pendientes para retomar
+
+**Estado: aplazadas por petición del usuario el 21 de octubre de 2026.** Está ocupado con otro trabajo. Retomar las pruebas físicas cuando indique que está disponible; no cambiar brillo, color, energía o conexiones para probar mientras tanto.
+
+Al aplazar las pruebas se tenía ScreensControl 0.4.1 compilada y abierta, 56 pruebas automatizadas aprobadas y el permiso de recuperación con tecla activo. La recuperación física con tres pulsaciones se confirmó en la integrada con 0.4; los monitores externos aún no se han validado. Posteriormente se actualizó la interfaz a 0.5, en modo de barra de menú, y a 0.6 con inicio de sesión nativo. El permiso de teclado de la copia actual permanece pendiente tras cambiar la firma local.
+
+Registrar al retomar el modelo del monitor, tipo de conexión, adaptador/dock si existe, versión de la app y resultado de cada prueba. Probar primero la conexión que utilice el usuario, incluyendo USB-C a DisplayPort; repetir con otros cables sólo si están disponibles.
+
+- [ ] **Próximo inicio de sesión sin ventana ni Dock.** Cuando el usuario esté disponible, cerrar e iniciar sesión o reiniciar por su decisión y comprobar que ScreensControl aparece sólo en la barra superior, sin abrir la ventana principal ni mostrar icono en el Dock. Abrir los controles y confirmar que «Abrir al iniciar sesión» sigue activado según el estado del sistema. El registro está activado, pero este arranque real todavía no se ha probado.
+- [ ] **Revalidar el permiso de teclado de la compilación actual.** Tras las firmas locales de 0.5 y 0.6, la app vuelve a requerir la activación de la tecla de recuperación. Reactivar Monitorización de entrada cuando el usuario esté disponible y confirmar «Recuperación con tecla de brillo activa» antes de las pruebas de apagado. No se ha solicitado autenticación ni modificado este permiso durante la implementación del inicio automático de 0.6.
+- [ ] **Detección y nombre del monitor externo.** Conectarlo y comprobar que la ventana y el panel superior muestran el nombre comunicado por macOS. Verificar que la lista cambia al desconectarlo y reconectarlo; un nombre genérico debe registrarse como tal.
+- [ ] **Brillo físico externo y arrastre continuo.** Comprobar si aparece el proveedor DDC, mover la barra lentamente durante varios segundos y verificar cambios durante el movimiento y el valor final. Si no está disponible, registrar monitor y conexión sin dar por aprobado el control físico.
+- [ ] **Color, RGB y atenuación externos.** Probar cambios moderados, perfiles y restauración; comprobar que se aplican a la pantalla seleccionada. Confirmar también que los cambios desde el panel superior se reflejan en la ventana principal.
+- [ ] **Ambas pantallas apagadas con la tapa abierta.** Activar «Pantallas apagadas · Mac activo», esperar los dos segundos y verificar que la integrada y la externa dejan de iluminar y que una tarea de fondo continúa. Al despertar, comprobar que el modo se desactiva y se libera la aserción de energía de ScreensControl.
+- [ ] **Tres pulsaciones físicas en la versión actual con monitor externo.** Confirmar primero «Recuperación con tecla de brillo activa». Partir de un tono cálido moderado y, después del apagado, pulsar subir brillo tres veces en menos de dos segundos, soltando entre pulsaciones. Completar las tres aunque la primera despierte macOS. Comprobar imagen visible, color neutro y brillo visible; registrar lo observado en cada pantalla. Verificar también el gesto con otra app en primer plano.
+- [ ] **Dos ciclos de desconexión y reconexión del monitor externo.** Esperar a que macOS detecte cada cambio. El primer ciclo puede despertar las pantallas; el segundo debe completar la recuperación de emergencia. Probar USB-C a DisplayPort y, si está disponible, HDMI. Tener acceso al botón físico del monitor para recuperar si su firmware deja de responder.
+- [ ] **Modo espejo e inventario de pantallas.** Comprobar que un monitor duplicado sigue apareciendo en el bloque de monitores externos y que se observan sus desconexiones. Registrar si macOS facilita su nombre específico o sólo uno genérico.
+- [ ] **Controles DDC opcionales.** Probar contraste y volumen sólo si aparecen habilitados. Dejar para el final cambio de entrada y suspensión individual, con acceso al menú y al botón físico del monitor; comprobar la restauración y registrar las funciones que no responden.
+
+Al terminar cada sesión, anotar qué se aprobó, qué falló y qué sigue pendiente; dejar las pantallas visibles, con los ajustes acordados con el usuario. Esta lista no constituye una prueba física aprobada.
+
+## Modo de barra de menú en 0.5
+
+- Compilación de producción y firma local verificadas; el bundle declara `LSUIElement = true` y el delegate utiliza la política de activación `accessory`.
+- El estado de pantallas, los atajos y el observador de recuperación arrancan desde el delegate, sin depender de abrir una ventana. La ventana principal se crea al solicitarla y cerrar la última ventana no termina el proceso.
+- En la app abierta se comprobó la versión 0.5, el panel de controles rápidos y el botón «Abrir app», que muestra los controles completos. La herramienta no pudo leer el Dock; no se registra una inspección visual del Dock como aprobada.
+- En la actualización a 0.5 no se ejecutaron pruebas físicas de brillo, color o apagado, ni se instaló inicio automático o un servicio privilegiado. El permiso de teclado quedó pendiente en la lista anterior. El registro de inicio de sesión añadido después en 0.6 se detalla a continuación.
+
+## Inicio de sesión nativo en 0.6
+
+- Compilación y firma local verificadas. Se conserva `LSUIElement = true`, la política `accessory`, el rechazo de creación automática de documentos sin título y la ventana principal creada sólo al solicitarla. El arranque del estado y del icono superior sigue siendo independiente de abrir esa ventana.
+- «Abrir al iniciar sesión» utiliza `SMAppService.mainApp`. Inicializar su controlador sólo consulta el estado; no registra el inicio automático por sí mismo. El modo de demostración no modifica el registro.
+- Mediante la interfaz de la app y la herramienta de control de interfaz (CUA), el switch pasó de **OFF a ON**. El estado activado se muestra únicamente cuando `SMAppService.mainApp.status` es `.enabled`; una solicitud pendiente de aprobación no se trata como activada.
+- Antes del registro se había mostrado un error de servicio no encontrado (`.notFound`). Tras activar el registro, ese error desapareció y la app confirmó el switch activado según el estado del sistema.
+- El registro quedó activado para el usuario actual de **esta Mac**. No es un ajuste de GitHub ni una configuración que se active al publicar o descargar el repositorio. No se instaló un helper ni un servicio privilegiado.
+- No se cerró la sesión ni se reinició el Mac porque el usuario estaba ocupado. Se comprobó el registro actual, **no el lanzamiento real del próximo inicio de sesión**, la persistencia del switch después de reiniciar ni la ausencia visual de ventana y Dock en ese arranque. Esas comprobaciones quedan en la lista pendiente.
+- Las pruebas físicas de brillo, color, apagado y conexiones continúan aplazadas. Monitorización de entrada sigue pendiente para la firma actual de 0.6; la evidencia física de recuperación con tres pulsaciones de 0.4 se conserva como histórica.
+
+## Comprobado
+
+- Reinicio normal de la app y carga de la versión 0.2.
+- Arrastre de brillo: solicitud de 54,66 % a 64,82 %, aceptada y verificada mediante lectura posterior de brillo nativo.
+- Arrastre de temperatura: 6500 K a 5900 K. La lectura de gamma confirmó canales finales rojo 1, verde aproximadamente 0,962 y azul aproximadamente 0,865.
+- Cambio de brillo al 70 % desde el panel rápido y reflejo del mismo valor en la ventana principal: ambas vistas comparten el mismo estado y proveedor.
+- Restauración a los valores de la sesión: brillo 54,66 %, temperatura neutral 6500 K, RGB y atenuación al 100 %.
+- Apertura del panel de 380 × 640 anclado al icono superior, con selector de pantalla, brillo, temperatura, atenuación, RGB, perfiles, sincronización, recuperación y salida. Los controles DDC de energía que dejarían la única pantalla inaccesible están deshabilitados; el modo global de reposo y el modo negro tienen su propia recuperación.
+- Compilación de producción, firma local y 56 pruebas aprobadas (4872 aserciones, cero fallos) con el ejecutor portable, que usa los mismos casos de prueba XCTest.
+
+## Recuperación con tres pulsaciones de subir brillo
+
+La versión 0.4 observa pasivamente el evento multimedia de subir brillo. Tres pulsaciones distintas dentro de dos segundos ejecutan la recuperación de emergencia: solicitar despertar las pantallas, retirar capas negras, restaurar el color del sistema y llevar el brillo físico al menos al 50 % cuando el proveedor lo permite. Mantener la tecla presionada no cuenta como varias pulsaciones.
+
+- Las pruebas de la secuencia cubren pulsaciones distintas, repetición por mantener la tecla, duplicados, vencimiento del intervalo, tiempo inválido y rearme. Las pruebas del parser cubren el subtipo multimedia, subir brillo, liberación de la tecla, repetición y rechazo de otros eventos.
+- Se reinició la app 0.4 y se comprobó que tanto la ventana como el panel superior muestran la secuencia y el control de activación. No se solicitaron ni concedieron permisos automáticamente.
+- En una comprobación anterior se verificó la ruta compartida de emergencia mediante Control + Opción + Comando + R: la atenuación volvió del 80 % al 100 % y el estado quedó con color neutral de 6500 K.
+- En la prueba manual del 21 de octubre de 2026 se partió de una temperatura de 4500 K. Tras pulsar subir brillo tres veces, el usuario confirmó: «Se encendieron y volvió el color neutro».
+- La comprobación posterior mediante accesibilidad (AX) mostró el permiso de recuperación activo, temperatura de 6500 K, canales RGB en 1, atenuación en 1, «Mostrar imagen» activado y el modo global de pantallas apagadas desactivado. El brillo leído fue 0,68749994, aproximadamente el 68,75 %.
+- El registro de energía de macOS (`pmset`) mostró la pantalla apagada a las 14:07:36 y encendida a las 14:07:37, hora de America/Guayaquil. Sólo la pantalla Retina integrada estaba accesible desde la app; esta prueba no verifica monitores externos.
+- Después de recuperar, `pmset -g assertions` confirmó que la aserción de energía de ScreensControl ya no estaba activa.
+
+La confirmación del usuario y el estado posterior verifican la recuperación manual y el retorno al color neutro. No se dispone de una traza independiente de cada pulsación física ni de su separación temporal; no se afirma haber medido el intervalo de dos segundos en esta prueba.
+
+La observación puede no recibir eventos en la pantalla bloqueada, durante Secure Input, en otra sesión de usuario o si el teclado envía F2 normal en lugar de subir brillo. Un monitor externo que corta DDC al apagarse puede requerir su botón físico. Se conservan las otras vías de recuperación.
+
+## Modo de pantallas apagadas con el Mac activo
+
+La versión 0.3 añade el switch global que solicita reposo de todas las pantallas y conserva una aserción contra el reposo automático del sistema. Se comprobó en la pantalla Retina integrada:
+
+- Cancelar el switch durante los dos segundos iniciales evita el comando de reposo.
+- macOS emitió `screensDidSleep`; no se infirió el apagado sólo del resultado de `pmset`.
+- En ese momento se consultaron las aserciones del PID de ScreensControl y se verificó `PreventUserIdleSystemSleep` activa (`idleSleepAssertionVerified = 1`). Una consulta independiente con `pmset -g assertions` confirmó la misma aserción mientras las pantallas seguían dormidas.
+- Escape despertó la pantalla, macOS emitió `screensDidWake`, el switch volvió a apagado y se liberó la aserción propia. La pantalla y la app siguieron respondiendo.
+
+Las pruebas puras de la secuencia de conexión de monitores externos verifican dos ciclos completos, duplicados, desconexión parcial, cambio de IDs y rearme. No había un monitor externo conectado para realizar los dos ciclos físicos; ese caso y el comportamiento de cada dock permanecen pendientes. Se observa la topología de monitores externos, sin identificar el tipo de cable.
+
+El modo individual «Mostrar imagen» permanece separado: es una capa negra y no ahorra retroiluminación. Si oculta la última pantalla vuelve en 60 segundos; con otra visible puede persistir. El switch global sí utiliza el reposo de pantallas de macOS.
+
+Fuentes de las APIs de energía: [tipos de aserción de IOKit](https://developer.apple.com/documentation/iokit/iopmlib_h/iopmassertiontypes) y [reactivación mediante actividad de usuario](https://developer.apple.com/br/documentation/iokit/1557127-iopmassertiondeclareuseractivity). La definición de `displaysleepnow` también se verificó en el manual de `pmset` instalado en macOS.
+
+## Alcance de la prueba temporal
+
+Se registraron los instantes de inicio/fin de arrastre y de finalización de operaciones de hardware, además de muestras de las tablas gamma. Cinco operaciones registradas finalizaron correctamente y no hubo fallos. El registro es local, opcional y se desactiva retirando su marcador y reiniciando la app.
+
+La herramienta de arrastre automatizado generó gestos de sólo 35–48 ms, con el punto inicial y el final. Hubo una operación completada antes de soltar en cada arrastre y la posición final también se aplicó. Esto confirma la ruta de aplicación y el envío final; **no mide 30 Hz ni demuestra por sí solo la fluidez de un arrastre sostenido**. Esa comprobación requiere arrastrar manualmente durante más tiempo o una herramienta que genere eventos intermedios.
+
+La planificación ejecuta el primer envío directamente y usa temporizadores y continuaciones en los modos comunes/de seguimiento del run loop, para poder seguir procesando durante el arrastre. Las pruebas del buffer comprueban que se conserva el último valor y no se acumulan operaciones por control.
+
+Gamma leída confirma las tablas del sistema; no sustituye una medición del panel o una calibración de color. DDC externo, suspensión y cambios de entrada siguen pendientes de probar con un monitor conectado.

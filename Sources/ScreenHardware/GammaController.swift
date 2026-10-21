@@ -1,0 +1,85 @@
+import CoreGraphics
+import ScreenCore
+
+/// Keeps the exact table read before the first edit, so edits never accumulate.
+/// Access only from the hardware serial queue.
+public final class GammaController {
+    private struct Table {
+        let identity: String
+        var red: [CGGammaValue]
+        var green: [CGGammaValue]
+        var blue: [CGGammaValue]
+    }
+    private var originals: [UInt32: Table] = [:]
+    private var modified: Set<UInt32> = []
+    public var modifiedDisplayIDs: Set<UInt32> { modified }
+    public init() {}
+
+    private func capture(_ id: UInt32) -> Table? {
+        guard let identity = DisplayIdentity.current(id) else { return nil }
+        let capacity = CGDisplayGammaTableCapacity(id)
+        guard capacity > 1, capacity <= 65_536 else { return nil }
+        var red = [CGGammaValue](repeating: 0, count: Int(capacity))
+        var green = red
+        var blue = red
+        var count: UInt32 = 0
+        guard CGGetDisplayTransferByTable(id, capacity, &red, &green, &blue, &count) == .success,
+              count > 1, count <= capacity, DisplayIdentity.current(id) == identity else { return nil }
+        red = Array(red.prefix(Int(count))); green = Array(green.prefix(Int(count))); blue = Array(blue.prefix(Int(count)))
+        guard red.allSatisfy(\.isFinite), green.allSatisfy(\.isFinite), blue.allSatisfy(\.isFinite) else { return nil }
+        return Table(identity: identity, red: red, green: green, blue: blue)
+    }
+
+    public func supports(_ id: UInt32) -> Bool { capture(id) != nil }
+
+    public func apply(_ id: UInt32, settings: DisplaySettings) -> Bool {
+        guard let currentIdentity = DisplayIdentity.current(id) else { return false }
+        if let original = originals[id], original.identity != currentIdentity {
+            discardSnapshot(id)
+            return false
+        }
+        if originals[id] == nil { originals[id] = capture(id) }
+        guard let table = originals[id], table.identity == currentIdentity else { return false }
+        let channels = ColorTransform.channelMultipliers(settings: settings.normalized())
+        guard channels.red.isFinite, channels.green.isFinite, channels.blue.isFinite else { return false }
+        var red = table.red.map { min(1, max(0, $0 * channels.red)) }
+        var green = table.green.map { min(1, max(0, $0 * channels.green)) }
+        var blue = table.blue.map { min(1, max(0, $0 * channels.blue)) }
+        guard DisplayIdentity.current(id) == table.identity else { return false }
+        let result = CGSetDisplayTransferByTable(id, UInt32(red.count), &red, &green, &blue)
+        if result == .success { modified.insert(id) }
+        return result == .success
+    }
+
+    @discardableResult public func restore(_ id: UInt32) -> Bool {
+        guard var table = originals[id], modified.contains(id) else { return true }
+        switch DisplayIdentity.compare(expected: table.identity, current: DisplayIdentity.current(id)) {
+        case .offline: return false // Retain the snapshot for a later retry.
+        case .replaced: discardSnapshot(id); return false
+        case .match: break
+        }
+        let result = CGSetDisplayTransferByTable(id, UInt32(table.red.count), &table.red, &table.green, &table.blue)
+        if result == .success { discardSnapshot(id) }
+        return result == .success
+    }
+
+    @discardableResult public func restoreAll() -> Bool {
+        var success = true
+        for id in Array(modified) { success = restore(id) && success }
+        return success
+    }
+
+    /// Emergency-only reset: recover a usable calibrated system color pipeline
+    /// even if a previous app/session left a fully black gamma table behind.
+    public func resetToSystemProfile() {
+        CGDisplayRestoreColorSyncSettings()
+        originals.removeAll()
+        modified.removeAll()
+    }
+
+    /// A recycled CGDisplayID must never receive the previous panel's gamma table.
+    func discardSnapshot(_ id: UInt32) {
+        modified.remove(id)
+        originals.removeValue(forKey: id)
+    }
+}

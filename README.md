@@ -1,0 +1,124 @@
+# ScreensControl 0.6.0
+
+App de barra de menú para macOS y uso personal, inspirada en las funciones de control de pantallas de Lunar. Implementación propia en SwiftUI/AppKit; el transporte DDC adapta código MIT de m1ddc con su atribución incluida. No utiliza código ni identidad visual de Lunar.
+
+## Primera versión
+
+- Inicio sin ventana ni icono en el Dock; acceso desde el icono de la barra superior.
+- Inicio de sesión opcional mediante **Abrir al iniciar sesión**, con registro nativo de macOS y apertura silenciosa en la barra superior.
+- Pantallas individuales: detección con los nombres proporcionados por macOS, brillo nativo Apple y brillo externo DDC/CI en Apple Silicon compatible.
+- Temperatura aproximada 2500–10000 K, canales RGB y atenuación adicional por gamma.
+- Contraste, volumen y entrada de vídeo cuando el monitor responde al código DDC correspondiente.
+- Perfiles Día, Noche, Lectura y perfiles personalizados locales.
+- Sincronización voluntaria del porcentaje de brillo de la integrada con los externos.
+- Switch global **Pantallas apagadas · Mac activo**: reposo real de todas las pantallas mediante macOS, mientras una aserción de energía permite que continúe el trabajo con la tapa abierta.
+- Recuperación de emergencia tras dos ciclos completos de desconectar y reconectar un monitor externo. Restaura las pantallas y los ajustes de la app; no reinicia el Mac.
+- Recuperación opcional con **tres pulsaciones de subir brillo en dos segundos**, incluso desde otra app, con el permiso de Monitorización de entrada.
+- Switch individual **Mostrar imagen**: negro reversible, sin apagar la retroiluminación. Si es la última pantalla visible vuelve automáticamente a los 60 segundos; si queda otra visible se mantiene hasta reactivarla. Clic, Escape o el atajo global permiten recuperar.
+- Suspensión explícita por DDC de un monitor externo. Puede requerir su botón físico para encenderlo de nuevo.
+- Panel de controles rápidos al pulsar el icono de la barra de menú: selector de pantalla, brillo, temperatura, RGB, atenuación, perfiles, sincronización, energía y controles DDC disponibles.
+- Atajos propios y restauración de los valores previos al salir normalmente.
+
+El [inventario completo y las siguientes fases](docs/FUNCIONES.md) incluye sensores, horarios, Auto BlackOut, desconexión real, XDR, Atajos y otras funciones pendientes. Esta entrega no tiene paridad completa con Lunar.
+
+## Descargar e instalar
+
+Las fuentes se guardan en el [repositorio privado jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl). Necesitas una cuenta con acceso al repositorio, macOS 13 o posterior y las Command Line Tools de Apple con Swift 5.9 o posterior. El control DDC de monitores externos está implementado para Apple Silicon.
+
+```sh
+git clone https://github.com/jdsacoto/ScreensControl.git
+cd ScreensControl
+bash scripts/build-app.sh
+open dist/ScreensControl.app
+```
+
+El repositorio contiene las fuentes, los scripts y las pruebas; la app se compila y firma localmente. Los binarios de `dist/` y los archivos de compilación no se guardan en Git. Puedes mover la app a `~/Applications` antes de activar **Abrir al iniciar sesión**. Ese ajuste, los permisos y los perfiles personales pertenecen a cada Mac y no se transfieren al clonar el proyecto.
+
+La [guía de instalación](docs/INSTALACION.md) explica los requisitos, la ubicación de la app, los permisos y cómo volver a compilarla más adelante.
+
+## Compilar y abrir
+
+Requiere macOS 13 o posterior y las herramientas de desarrollo de Apple (`xcode-select --install`). No tiene dependencias de red ni requiere cuenta de desarrollador para este uso local.
+
+```sh
+bash scripts/build-app.sh
+open dist/ScreensControl.app
+```
+
+Se genera `dist/ScreensControl.app`, firmada de forma ad hoc para el Mac donde se compila. Puedes moverla a Aplicaciones desde Finder; elige su ubicación definitiva antes de activar el inicio de sesión. Al abrirla aparece únicamente su icono en la barra superior: inicia sin ventana y no aparece en el Dock.
+
+Pulsa ese icono para abrir los controles rápidos. **Abrir app** abre la ventana grande con los controles completos. Cerrar esa ventana mantiene ScreensControl funcionando desde la barra; **Salir y restaurar** restaura los ajustes y termina el proceso.
+
+Activa **Abrir al iniciar sesión** para registrar la app como ítem de inicio nativo de macOS. Al entrar en tu sesión aparecerá su icono superior, sin abrir la ventana. El mismo switch permite desactivarlo. Si aparece pendiente de autorización, revisa **Ajustes del Sistema → General → Ítems de inicio** y concede la autorización que pida macOS; el estado debe confirmarse como activo en la app.
+
+El registro utiliza `SMAppService.mainApp`, sin instalar un LaunchAgent ni pedir privilegios de administrador. El arranque corresponde a tu sesión de usuario; la app no se ejecuta antes de iniciar sesión. Una vez activado, conserva el bundle de la app en su ubicación: antes de moverlo o borrarlo, desactiva el switch. Si lo mueves, abre la app desde la nueva ubicación y vuelve a configurar el inicio de sesión.
+
+No solicita permisos de Accesibilidad ni de grabación de pantalla para estos controles. Una nueva compilación con firma ad hoc puede requerir revalidar el permiso de Monitorización de entrada en Ajustes del Sistema para la recuperación con tres pulsaciones de brillo.
+
+Para explorar sin modificar las pantallas:
+
+```sh
+open -n dist/ScreensControl.app --args --demo
+```
+
+Para obtener un diagnóstico de sólo lectura:
+
+```sh
+dist/ScreensControl.app/Contents/MacOS/ScreensControl --diagnose
+```
+
+No ejecuta comandos de escritura en ese modo. Los perfiles guardados en demostración están separados de los reales. La app no aplica perfiles ni cambios de brillo automáticamente al iniciar.
+
+## Uso y recuperación
+
+Para trabajar con la laptop abierta y ambas pantallas sin iluminación, activa **Pantallas apagadas · Mac activo** en el panel superior o en la ventana principal. Espera dos segundos sin tocar teclado/ratón para que no despierten las pantallas inmediatamente. Se utiliza `pmset displaysleepnow`, sin cambiar ajustes permanentes de energía. Una aserción `PreventUserIdleSystemSleep` evita el reposo automático del sistema mientras las pantallas están dormidas. No impide el reposo manual, cerrar la tapa ni las protecciones de batería/temperatura de macOS.
+
+Teclado o ratón recuperan las pantallas de la forma normal. Como salida adicional, desconecta y reconecta un monitor externo mediante su cable, espera a que macOS detecte cada cambio y repite el ciclo una segunda vez. Puede ser, por ejemplo, una conexión HDMI o USB-C a DisplayPort. La app solicita despertar, quita capas negras y restaura los valores de esta sesión. La recuperación detecta la desaparición y reaparición de monitores externos; no identifica el tipo de cable. Si el primer ciclo despierta macOS, el segundo sigue disponible durante dos minutos para completar la recuperación de emergencia. La reconexión física necesita verificarse con tu monitor/dock.
+
+Para activar la recuperación con el teclado, pulsa **Activar tecla de recuperación** y permite ScreensControl en **Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada**. Al volver a la app se comprueba el permiso; el panel sólo mostrará «activa» cuando el observador esté funcionando. Son tres pulsaciones distintas de la tecla con el icono de subir brillo dentro de dos segundos: mantenerla apretada no cuenta. Si usas F1/F2 como teclas de función, puede ser necesario Fn + F2 para enviar el evento de brillo.
+
+La escucha es pasiva: no bloquea el ajuste normal de brillo ni registra texto o teclas de escritura. Esta recuperación despierta las pantallas, retira capas negras, restablece el color del sistema y asegura al menos un 50 % de brillo físico cuando ese control está disponible. No puede encender un monitor cuyo firmware haya dejado de aceptar DDC; en ese caso sigue haciendo falta su botón físico. El bloqueo de sesión o Entrada segura de macOS pueden impedir que el observador reciba eventos. El permiso para escuchar desde otras apps está documentado por [Apple](https://support.apple.com/en-md/guide/mac-help/mchl4cedafb6/mac).
+
+Los selectores y controles muestran el nombre que macOS proporciona para cada pantalla. Puede aparecer un nombre genérico si el sistema no informa uno específico; la app no deduce del nombre el cable utilizado.
+
+Selecciona una pantalla y arrastra sus controles. «Restaurar todo» intenta recuperar los valores que existían antes de los primeros cambios de esta sesión, incluyendo brillo y color. Los controles DDC se consultan antes de habilitarse; una petición de entrada o energía enviada al monitor puede cortar el canal y no confirma por sí sola que el firmware la haya aplicado.
+
+Los sliders envían cambios continuamente mientras arrastras, sin esperar a soltar. Brillo nativo y gamma tienen un objetivo de hasta 30 actualizaciones por segundo; DDC limita envíos a 10 por segundo o al ritmo menor que permita el monitor. Sólo se conserva el último valor pendiente por control, para evitar acumular comandos y asegurar que se envía la posición final.
+
+| Atajo | Acción |
+| --- | --- |
+| Subir brillo tres veces en dos segundos | Recuperación de emergencia, con Monitorización de entrada activada |
+| Control + Opción + Comando + R | Recuperación de emergencia y brillo mínimo visible |
+| Control + Opción + Comando + `−` | Bajar brillo de la pantalla bajo el cursor |
+| Control + Opción + Comando + `+` (tecla `=`) | Subir brillo de la pantalla bajo el cursor |
+| Clic o Escape en la capa negra | Reactivar esa pantalla |
+
+Los atajos usan posiciones de teclas ANSI; pueden variar en otros teclados. Las teclas multimedia no ajustan todavía los monitores externos; opcionalmente se observa subir brillo para la recuperación triple. No abras a la vez dos instancias reales: los atajos y la propiedad de los ajustes pueden entrar en conflicto.
+
+## Compatibilidad y límites
+
+Activa **DDC/CI** en el menú físico del monitor. La compatibilidad depende del modelo, firmware, puerto, cable y dock. Los controles no disponibles se deshabilitan u ocultan. El transporte DDC actual es para Apple Silicon; DDC en Intel sigue pendiente. Brillo nativo y gamma pueden funcionar en Intel.
+
+El brillo Apple y el transporte DDC usan símbolos privados, cargados opcionalmente en ejecución. Una versión futura de macOS puede cambiarlos. Si faltan, la app no debe bloquearse ni dirigir comandos a otro monitor. No está preparada para distribuir en la Mac App Store.
+
+La temperatura es una aproximación visual por atenuación de canales, sin calibración ICC. Igualar porcentajes de brillo no iguala luminancia ni nits. HDR y DisplayLink pueden limitar gamma. True Tone y Night Shift cambian la apariencia; otras apps que usan gamma pueden sobrescribir los ajustes. Para evaluar el color, evita controles de gamma simultáneos de otras apps.
+
+«Mostrar imagen» sólo oculta el contenido cuando se desactiva; no desconecta la pantalla ni apaga su retroiluminación. Para apagar ambas iluminaciones utiliza el switch global. La suspensión DDC individual pide un cambio de energía al monitor, pero no se promete encendido por software. La restauración de ajustes requiere que el monitor siga accesible; no se garantiza ante cierre forzado o caída del proceso.
+
+## Pruebas
+
+Las [pruebas físicas pendientes](docs/VALIDACION.md#pruebas-pendientes-para-retomar) están guardadas y aplazadas hasta que el usuario indique que puede retomarlas.
+
+```sh
+bash scripts/test-portable.sh
+```
+
+Ejecuta los tests de color, normalización, persistencia de perfiles y paquetes DDC sin modificar pantallas. Con Xcode completo también se puede usar `swift test`; algunas instalaciones de Command Line Tools no incluyen XCTest.
+
+La compilación y las pruebas de cálculo/protocolo no demuestran compatibilidad física. En la pantalla Retina integrada se comprobaron cambios de brillo nativo, temperatura por gamma, reposo real de pantallas, prevención de reposo del Mac y recuperación; también se verificó el control de brillo desde el panel rápido. El arrastre automatizado fue demasiado breve para medir una frecuencia sostenida. Los monitores DDC externos y la doble reconexión física de un monitor externo siguen pendientes de prueba. Detalle y límites: [VALIDACION.md](docs/VALIDACION.md).
+
+## Estructura
+
+`ScreenCore` contiene ajustes y transformaciones puras; `ScreenHardware` encapsula brillo, gamma y DDC; `ScreensControl` contiene la interfaz, sincronización, recuperación y acceso desde la barra de menú. La sesión y la detección de pantallas se inician con la app y continúan aunque la ventana grande esté cerrada.
+
+Licencias de terceros: [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
