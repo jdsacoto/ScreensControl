@@ -23,7 +23,19 @@ El [inventario completo y las siguientes fases](docs/FUNCIONES.md) incluye senso
 
 ## Descargar e instalar
 
-Las fuentes se guardan en el [repositorio privado jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl). Necesitas una cuenta con acceso al repositorio, macOS 13 o posterior y las Command Line Tools de Apple con Swift 5.9 o posterior. El control DDC de monitores externos está implementado para Apple Silicon.
+Descarga `ScreensControl-0.6.0-AppleSilicon.dmg` de la [release privada v0.6.0](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.6.0) para instalar sin compilador ni herramientas de desarrollo. Necesitas una cuenta con acceso al repositorio y un Mac con Apple Silicon (arm64). El ejecutable declara macOS 13.0 como mínimo; la validación actual se realizó en macOS 27. Este DMG no es para Intel.
+
+1. Si ya hay otra copia abierta, desactiva **Abrir al iniciar sesión** si está activo y elige **Salir y restaurar** antes de reemplazarla. En el equipo original, el registro de inicio de sesión apuntaba a la copia de `dist/`; debe reconfigurarse desde la app instalada.
+2. Descarga y abre el DMG; arrastra **ScreensControl.app** a **Aplicaciones**.
+3. Expulsa el DMG y abre la copia de **Aplicaciones**. Activa de nuevo el inicio de sesión desde esa ubicación si lo deseas.
+
+La app tiene firma ad hoc; no está firmada con Developer ID ni notarizada por Apple. Si macOS bloquea la apertura y confías en el origen, puedes revisar **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente** para autorizar esa app cuando macOS ofrezca la opción. La firma local no garantiza que Gatekeeper permita abrirla automáticamente. Consulta la [guía de apertura de Apple](https://support.apple.com/es-es/102445).
+
+El inicio de sesión, los permisos y los perfiles personales pertenecen a cada Mac. La [guía de instalación](docs/INSTALACION.md) explica la instalación, la apertura y la alternativa desde fuentes. Las pruebas físicas pendientes continúan aplazadas.
+
+## Compilar desde fuentes (alternativa)
+
+Las fuentes se guardan en el [repositorio privado jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl). Para compilarlas necesitas las Command Line Tools de Apple con Swift 5.9 o posterior (`xcode-select --install`). No tiene dependencias de código de red ni requiere cuenta de desarrollador para este uso local.
 
 ```sh
 git clone https://github.com/jdsacoto/ScreensControl.git
@@ -32,18 +44,7 @@ bash scripts/build-app.sh
 open dist/ScreensControl.app
 ```
 
-El repositorio contiene las fuentes, los scripts y las pruebas; la app se compila y firma localmente. Los binarios de `dist/` y los archivos de compilación no se guardan en Git. Puedes mover la app a `~/Applications` antes de activar **Abrir al iniciar sesión**. Ese ajuste, los permisos y los perfiles personales pertenecen a cada Mac y no se transfieren al clonar el proyecto.
-
-La [guía de instalación](docs/INSTALACION.md) explica los requisitos, la ubicación de la app, los permisos y cómo volver a compilarla más adelante.
-
-## Compilar y abrir
-
-Requiere macOS 13 o posterior y las herramientas de desarrollo de Apple (`xcode-select --install`). No tiene dependencias de red ni requiere cuenta de desarrollador para este uso local.
-
-```sh
-bash scripts/build-app.sh
-open dist/ScreensControl.app
-```
+El repositorio contiene las fuentes, los scripts y las pruebas. Los binarios de `dist/` y los archivos de compilación no se guardan en Git; el DMG se distribuye como adjunto de una release. El script de empaquetado es `scripts/package-installer.sh`.
 
 Se genera `dist/ScreensControl.app`, firmada de forma ad hoc para el Mac donde se compila. Puedes moverla a Aplicaciones desde Finder; elige su ubicación definitiva antes de activar el inicio de sesión. Al abrirla aparece únicamente su icono en la barra superior: inicia sin ventana y no aparece en el Dock.
 
