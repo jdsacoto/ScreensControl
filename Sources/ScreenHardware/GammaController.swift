@@ -32,7 +32,11 @@ public final class GammaController {
 
     public func supports(_ id: UInt32) -> Bool { capture(id) != nil }
 
-    public func apply(_ id: UInt32, settings: DisplaySettings) -> Bool {
+    func hasOriginal(identity: String) -> Bool { originals.contains { $0.value.identity == identity && modified.contains($0.key) } }
+
+    /// Persist the recovery marker after capturing the original and before any
+    /// gamma write. Failure leaves the display unchanged.
+    public func apply(_ id: UInt32, settings: DisplaySettings, beforeMutation: (String) -> Bool) -> Bool {
         guard let currentIdentity = DisplayIdentity.current(id) else { return false }
         if let original = originals[id], original.identity != currentIdentity {
             discardSnapshot(id)
@@ -45,21 +49,32 @@ public final class GammaController {
         var red = table.red.map { min(1, max(0, $0 * channels.red)) }
         var green = table.green.map { min(1, max(0, $0 * channels.green)) }
         var blue = table.blue.map { min(1, max(0, $0 * channels.blue)) }
-        guard DisplayIdentity.current(id) == table.identity else { return false }
+        guard DisplayIdentity.current(id) == table.identity, beforeMutation(table.identity),
+              DisplayIdentity.current(id) == table.identity else { return false }
         let result = CGSetDisplayTransferByTable(id, UInt32(red.count), &red, &green, &blue)
         if result == .success { modified.insert(id) }
         return result == .success
     }
 
     @discardableResult public func restore(_ id: UInt32) -> Bool {
-        guard var table = originals[id], modified.contains(id) else { return true }
+        guard let identity = DisplayIdentity.current(id) else { return originals[id] == nil }
+        // A display can reconnect under a different CGDisplayID in this session.
+        guard let sourceID = originals.first(where: { $0.value.identity == identity && modified.contains($0.key) })?.key else {
+            return originals[id] == nil
+        }
+        guard var table = originals[sourceID] else { return false }
         switch DisplayIdentity.compare(expected: table.identity, current: DisplayIdentity.current(id)) {
         case .offline: return false // Retain the snapshot for a later retry.
-        case .replaced: discardSnapshot(id); return false
+        case .replaced: return false
         case .match: break
         }
+        // A pre-existing fully dark table is not a safe restoration target.
+        guard Self.isSafeOriginal(red: table.red, green: table.green, blue: table.blue) else {
+            resetToSystemProfile()
+            return isVisiblyUsable(id)
+        }
         let result = CGSetDisplayTransferByTable(id, UInt32(table.red.count), &table.red, &table.green, &table.blue)
-        if result == .success { discardSnapshot(id) }
+        if result == .success { discardSnapshot(sourceID) }
         return result == .success
     }
 
@@ -73,6 +88,23 @@ public final class GammaController {
     /// even if a previous app/session left a fully black gamma table behind.
     public func resetToSystemProfile() {
         CGDisplayRestoreColorSyncSettings()
+        discardAllSnapshots()
+    }
+
+    func isVisiblyUsable(_ id: UInt32) -> Bool {
+        guard let table = capture(id) else { return false }
+        return Self.isSafeOriginal(red: table.red, green: table.green, blue: table.blue)
+    }
+
+    static func isSafeOriginal(red: [Float], green: [Float], blue: [Float]) -> Bool {
+        guard red.count > 1, red.count == green.count, red.count == blue.count else { return false }
+        return [red, green, blue].allSatisfy { channel in
+            channel.allSatisfy { $0.isFinite && (0...1).contains($0) } && (channel.max() ?? 0) >= 0.1
+        }
+    }
+
+    /// Forgetting recovery is a separate explicit user action and performs no I/O.
+    func discardAllSnapshots() {
         originals.removeAll()
         modified.removeAll()
     }

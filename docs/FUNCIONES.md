@@ -1,4 +1,4 @@
-# ScreensControl 0.6.0: inventario y plan de funciones
+# ScreensControl 0.7.0: inventario y plan de funciones
 
 Referencia funcional revisada el 21 de octubre de 2026. Proyecto propio para uso personal, con interfaz y código independientes. V1 identifica funciones presentes en el código de esta entrega; su compatibilidad física depende del equipo y debe verificarse por monitor. V2 y V3 son objetivos pendientes. No implica compatibilidad universal ni paridad con Lunar.
 
@@ -97,3 +97,11 @@ Apple documenta las tablas RGB de Core Graphics como funciones gamma con valores
 ## Validación con el equipo del usuario
 
 Antes de marcar un control como compatible: registrar modelo del Mac, versión de macOS, modelo del monitor, cable/puerto y uso de dock; comprobar lectura y un cambio pequeño reversible; verificar restauración; repetir después de suspender/despertar y de reconectar. Probar primero cada pantalla por separado. El resultado de un monitor no demuestra soporte en otro del mismo fabricante.
+
+## Protecciones añadidas en 0.7
+
+- Vuelta de ajustes muy oscuros tras 15 s, con confirmación de aplicación y reintento; apagado intencional independiente.
+- Registro privado y atómico de originales por monitor, recuperación explícita tras cierres inesperados y bloqueo de cambios si no puede protegerlos.
+- DDC separado de la interfaz mediante proceso sin privilegios, plazo por operación y límite de reintentos.
+- Cierre asíncrono que no acepta nuevas escrituras mientras restaura.
+- Hardened Runtime en la firma personal y scripts preparados para Developer ID/notarización. La descarga personal sigue sin notarización de Apple.

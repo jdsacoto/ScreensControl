@@ -6,6 +6,14 @@ export CLANG_MODULE_CACHE_PATH="$project_dir/.build/module-cache"
 export SWIFTPM_MODULECACHE_OVERRIDE="$CLANG_MODULE_CACHE_PATH"
 mkdir -p "$CLANG_MODULE_CACHE_PATH"
 
+# A local build never searches for or chooses a developer identity implicitly.
+# Supply the full certificate name only when distributing with your own identity.
+signing_identity="${SCREENSCONTROL_SIGN_IDENTITY:--}"
+if [ "$signing_identity" != - ] && [[ "$signing_identity" != "Developer ID Application: "* ]]; then
+    echo 'SCREENSCONTROL_SIGN_IDENTITY debe ser - o el nombre completo de tu certificado Developer ID Application.' >&2
+    exit 1
+fi
+
 # Only this local package is compiled; it has no network dependencies.
 swift build -c release --disable-sandbox --build-system native --cache-path "$project_dir/.build/package-cache"
 binary_dir="$(swift build -c release --show-bin-path --disable-sandbox --build-system native --cache-path "$project_dir/.build/package-cache")"
@@ -24,8 +32,8 @@ cat > "$app_dir/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>ScreensControl</string>
 <key>CFBundleDisplayName</key><string>ScreensControl</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.6.0</string>
-<key>CFBundleVersion</key><string>7</string>
+<key>CFBundleShortVersionString</key><string>0.7.0</string>
+<key>CFBundleVersion</key><string>8</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
@@ -37,7 +45,19 @@ cat > "$app_dir/Contents/Info.plist" <<'PLIST'
 PLIST
 swift -module-cache-path "$CLANG_MODULE_CACHE_PATH" scripts/make-icon.swift "$project_dir/.build/AppIcon.iconset"
 cp "$project_dir/.build/AppIcon.icns" "$app_dir/Contents/Resources/AppIcon.icns"
-codesign --force --sign - "$app_dir"
+# Keep all Hardened Runtime protections enabled: no exception entitlements,
+# injection, unsigned libraries, JIT or debugger access are needed by this app.
+if [ "$signing_identity" = - ]; then
+    codesign --force --options runtime --timestamp=none --sign - "$app_dir"
+else
+    codesign --force --options runtime --timestamp --sign "$signing_identity" "$app_dir"
+    signing_details="$(codesign -dv --verbose=4 "$app_dir" 2>&1)"
+    if [[ "$signing_details" != *"Authority=Developer ID Application: "* ]] ||
+       [[ "$signing_details" == *"TeamIdentifier=not set"* ]]; then
+        echo 'La firma no corresponde a Developer ID Application con un Team ID válido.' >&2
+        exit 1
+    fi
+fi
 codesign --verify --deep --strict "$app_dir"
 destination="$project_dir/dist/ScreensControl.app"
 # Replace the bundle by rename, keeping the running process's executable inode.

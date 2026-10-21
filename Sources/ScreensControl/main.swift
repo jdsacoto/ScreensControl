@@ -21,7 +21,9 @@ struct ScreensControlApp: App {
     }
 }
 
-if CommandLine.arguments.contains("--diagnose") {
+if CommandLine.arguments.contains("--ddc-worker") {
+    exit(DDCWorker.runStandardIO())
+} else if CommandLine.arguments.contains("--diagnose") {
     // Read-only: never apply gamma, brightness or DDC writes in diagnostics.
     let hardware = DisplayHardware()
     // Avoid NSScreen here: registering an AppKit GUI process can abort when a
@@ -42,7 +44,7 @@ if CommandLine.arguments.contains("--diagnose") {
                 "gamma": probe.gamma, "contrast": probe.contrast != nil,
                 "volume": probe.volume != nil, "input": probe.input != nil, "power": probe.power != nil]
     }
-    let report: [String: Any] = ["app": "ScreensControl", "version": "0.6.0", "readOnly": true,
+    let report: [String: Any] = ["app": "ScreensControl", "version": "0.7.0", "readOnly": true,
                                 "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "displayEnumeration": enumeration.rawValue, "displays": screens]
     if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]), let text = String(data: data, encoding: .utf8) { print(text) }
 } else {

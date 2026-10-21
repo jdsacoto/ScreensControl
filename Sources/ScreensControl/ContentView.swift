@@ -18,6 +18,7 @@ struct ContentView: View {
             Rectangle().fill(Color.white.opacity(0.07)).frame(width: 1)
             VStack(spacing: 0) {
                 header
+                SafetyNoticesView().padding(.horizontal, 28)
                 globalPowerCard
                     .padding(.horizontal, 28).padding(.top, 18).padding(.bottom, 4)
                 if let display = store.selected {
@@ -33,7 +34,7 @@ struct ContentView: View {
                             if let error = store.error { errorBanner(error) }
                         }
                         .padding(28)
-                    }.disabled(store.loading || store.restoring)
+                    }.disabled(store.loading || store.controlsBlocked)
                 } else {
                     emptyState
                 }
@@ -103,7 +104,7 @@ struct ContentView: View {
                     .font(.system(size: 10)).foregroundStyle(muted).lineSpacing(3)
                 Divider().overlay(.white.opacity(0.04))
                 Button { ui.showInfo = true } label: { Label("Compatibilidad y atajos", systemImage: "info.circle").font(.system(size: 11)) }.buttonStyle(.plain).foregroundStyle(muted)
-                HStack { Text("v0.6 · PERSONAL").tracking(1.4); Spacer(); Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5); Text("Local") }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
+                HStack { Text("v0.7 · PERSONAL").tracking(1.4); Spacer(); Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5); Text("Local") }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
             }.padding(20).background(Color.black.opacity(0.12))
         }.background(Color.black.opacity(0.14))
     }
@@ -168,7 +169,7 @@ struct ContentView: View {
                 set: { store.setDisplaysSleepEnabled($0) }
             ))
             .toggleStyle(.switch).controlSize(.small).font(.system(size: 13, weight: .medium))
-            .disabled(store.loading || store.restoring)
+            .disabled(store.loading || store.controlsBlocked)
             .accessibilityLabel("Apagar todas las pantallas y mantener el Mac activo")
             Text("Apaga la iluminación en 2 s y mantiene el Mac trabajando. Para recuperar: teclado/ratón o desconectar y reconectar el monitor externo dos veces.")
                 .font(.system(size: 10)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)

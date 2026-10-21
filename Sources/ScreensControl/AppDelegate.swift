@@ -16,6 +16,7 @@ import Carbon
     private var wakeObserver: NSObjectProtocol?
     private var topologyTimer: Timer?
     private let brightnessRecovery = BrightnessRecoveryKeyMonitor()
+    private var terminationInProgress = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -80,18 +81,25 @@ import Carbon
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let store = self.store
-        // Finish queued writes before restoring; let the main run loop deliver callbacks.
-        DispatchQueue.main.async {
-            let success = store.shutdown()
-            if success { sender.reply(toApplicationShouldTerminate: true) }
+        guard !terminationInProgress else { return .terminateLater }
+        terminationInProgress = true
+        // Restoration stays on the hardware queue. A slow monitor must never
+        // block the main run loop, including the recovery keys and window events.
+        store.shutdown { [weak self] success in
+            if success {
+                self?.terminationInProgress = false
+                sender.reply(toApplicationShouldTerminate: true)
+            }
             else {
                 let alert = NSAlert()
                 alert.messageText = "No se pudo restaurar todo"
                 alert.informativeText = "Un monitor puede estar apagado o desconectado. Puedes salir o encenderlo y reintentar la restauración."
                 alert.addButton(withTitle: "Reintentar después")
                 alert.addButton(withTitle: "Salir igualmente")
-                sender.reply(toApplicationShouldTerminate: alert.runModal() == .alertSecondButtonReturn)
+                let shouldTerminate = alert.runModal() == .alertSecondButtonReturn
+                if !shouldTerminate { self?.store.cancelShutdown() }
+                self?.terminationInProgress = false
+                sender.reply(toApplicationShouldTerminate: shouldTerminate)
             }
         }
         return .terminateLater

@@ -1,4 +1,4 @@
-# ScreensControl 0.6.0
+# ScreensControl 0.7.0
 
 App de barra de menú para macOS y uso personal, inspirada en las funciones de control de pantallas de Lunar. Implementación propia en SwiftUI/AppKit; el transporte DDC adapta código MIT de m1ddc con su atribución incluida. No utiliza código ni identidad visual de Lunar.
 
@@ -21,15 +21,26 @@ App de barra de menú para macOS y uso personal, inspirada en las funciones de c
 
 El [inventario completo y las siguientes fases](docs/FUNCIONES.md) incluye sensores, horarios, Auto BlackOut, desconexión real, XDR, Atajos y otras funciones pendientes. Esta entrega no tiene paridad completa con Lunar.
 
+## Protecciones de la versión 0.7
+
+- Brillo, RGB y atenuación muy oscuros activan una vuelta automática: a los 15 segundos se solicita recuperar un ajuste visible. Mover más veces las barras no alarga ese plazo. El aviso y **Revertir ahora** aparecen en ambos paneles; una escritura fallida conserva la protección y se reintenta. Es una estimación conservadora, no una medida de nits. La latencia del monitor puede retrasar la aplicación física.
+- El apagado intencional y **Mostrar imagen** siguen teniendo sus controles propios. Abrir la app no cambia brillo, color ni alimentación.
+- Antes de modificar valores se guarda un registro local privado de los originales por UUID de pantalla. Tras un cierre inesperado se ofrece **Recuperar imagen**; no se aplica automáticamente al iniciar. La recuperación segura devuelve color al perfil del sistema, conserva visibilidad y omite entradas de vídeo y estados previos de apagado. Los valores no recuperados quedan pendientes hasta reintentarlos o descartarlos expresamente.
+- El registro tiene formato y tamaño limitados, permisos privados, reemplazo atómico y rechazo de enlaces o archivos inseguros. No contiene texto tecleado, credenciales, nombres de monitor ni tablas gamma. Si no puede guardarse, se bloquean nuevos cambios; la recuperación de emergencia sigue disponible.
+- DDC se ejecuta en un hijo de la misma app, sin privilegios ni shell. Cada operación tiene un plazo de 1,5 segundos; tras un fallo del proceso se espera 5 segundos antes de reintentar. Se limitan el mensaje y los códigos VCP, y se valida la identidad del monitor. Un hijo atascado se corta y no se acumulan sustitutos mientras siga vivo.
+- La restauración al salir es asíncrona y bloquea ajustes nuevos hasta terminar. La firma activa Hardened Runtime sin excepciones. Los scripts admiten opcionalmente un certificado Developer ID y notarización con un perfil del Llavero ya configurado; la compilación personal no afirma tenerlos.
+
+Las pruebas de protocolo, persistencia y procesos simulados no sustituyen las pruebas físicas pendientes. Las APIs privadas y el firmware de cada monitor siguen condicionando la compatibilidad.
+
 ## Descargar e instalar
 
-Descarga `ScreensControl-0.6.0-AppleSilicon.dmg` de la [release privada v0.6.0](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.6.0) para instalar sin compilador ni herramientas de desarrollo. Necesitas una cuenta con acceso al repositorio y un Mac con Apple Silicon (arm64). El ejecutable declara macOS 13.0 como mínimo; la validación actual se realizó en macOS 27. Este DMG no es para Intel.
+Descarga `ScreensControl-0.7.0-AppleSilicon.dmg` de la [release privada v0.7.0](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.7.0) para instalar sin compilador ni herramientas de desarrollo. Necesitas una cuenta con acceso al repositorio y un Mac con Apple Silicon (arm64). El ejecutable declara macOS 13.0 como mínimo; la validación actual se realizó en macOS 27. Este DMG no es para Intel.
 
-1. Si ya hay otra copia abierta, desactiva **Abrir al iniciar sesión** si está activo y elige **Salir y restaurar** antes de reemplazarla. En el equipo original, el registro de inicio de sesión apuntaba a la copia de `dist/`; debe reconfigurarse desde la app instalada.
+1. Si ya hay otra copia abierta, desactiva **Abrir al iniciar sesión** si está activo y elige **Salir y restaurar** antes de reemplazarla. Configura el inicio automático desde la copia que conservarás en Aplicaciones.
 2. Descarga y abre el DMG; arrastra **ScreensControl.app** a **Aplicaciones**.
 3. Expulsa el DMG y abre la copia de **Aplicaciones**. Activa de nuevo el inicio de sesión desde esa ubicación si lo deseas.
 
-La app tiene firma ad hoc; no está firmada con Developer ID ni notarizada por Apple. Si macOS bloquea la apertura y confías en el origen, puedes revisar **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente** para autorizar esa app cuando macOS ofrezca la opción. La firma local no garantiza que Gatekeeper permita abrirla automáticamente. Consulta la [guía de apertura de Apple](https://support.apple.com/es-es/102445).
+La descarga personal tiene firma ad hoc con Hardened Runtime; no está firmada con Developer ID ni notarizada por Apple. Si macOS bloquea la apertura y confías en el origen, puedes revisar **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente** para autorizar esa app cuando macOS ofrezca la opción. La firma local no garantiza que Gatekeeper permita abrirla automáticamente. Consulta la [guía de apertura de Apple](https://support.apple.com/es-es/102445).
 
 El inicio de sesión, los permisos y los perfiles personales pertenecen a cada Mac. La [guía de instalación](docs/INSTALACION.md) explica la instalación, la apertura y la alternativa desde fuentes. Las pruebas físicas pendientes continúan aplazadas.
 

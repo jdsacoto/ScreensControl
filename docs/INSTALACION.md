@@ -1,6 +1,6 @@
-# Instalar ScreensControl 0.6.0
+# Instalar ScreensControl 0.7.0
 
-Descarga **ScreensControl-0.6.0-AppleSilicon.dmg** desde los adjuntos de la [release privada v0.6.0](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.6.0) para instalar sin compilar. Necesitas una cuenta de GitHub con acceso al repositorio.
+Descarga **ScreensControl-0.7.0-AppleSilicon.dmg** desde los adjuntos de la [release privada v0.7.0](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.7.0) para instalar sin compilar. Necesitas una cuenta de GitHub con acceso al repositorio.
 
 El [repositorio jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl) también conserva las fuentes, los scripts, las pruebas y la documentación para reconstruir la app cuando quieras.
 
@@ -9,7 +9,7 @@ El [repositorio jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensCont
 Requiere un Mac con **Apple Silicon (arm64)**. El ejecutable declara macOS 13.0 como mínimo; la validación actual se realizó en macOS 27. Este DMG no es para Intel. No necesitas Xcode, Command Line Tools ni un compilador para usar la app empaquetada.
 
 1. Si ya utilizas ScreensControl, desactiva **Abrir al iniciar sesión** antes de sustituir o mover esa copia y utiliza **Salir y restaurar** para cerrarla. Evita abrir dos copias reales a la vez.
-2. Descarga **ScreensControl-0.6.0-AppleSilicon.dmg** desde los adjuntos de la release.
+2. Descarga **ScreensControl-0.7.0-AppleSilicon.dmg** desde los adjuntos de la release.
 3. Abre el DMG y arrastra **ScreensControl.app** a **Aplicaciones**. Si sustituyes una instalación anterior, debe estar cerrada.
 4. Expulsa el DMG y abre **ScreensControl.app** desde **Aplicaciones**. Usa la copia instalada, no la imagen montada, para configurar el inicio de sesión.
 5. Activa **Abrir al iniciar sesión** desde esa copia si quieres que se abra con tu usuario. En el equipo original se había registrado la app de `dist/`; el registro debe reconfigurarse desde su ubicación instalada.
@@ -18,7 +18,7 @@ ScreensControl muestra su icono en la barra superior, sin ventana ni icono en el
 
 ## Firma y primera apertura
 
-La app empaquetada tiene **firma ad hoc**. No está firmada con Developer ID ni notarizada por Apple, por lo que Gatekeeper puede bloquear la primera apertura. Una comprobación correcta de la firma local no garantiza que otro Mac permita abrirla automáticamente.
+La compilación local predeterminada tiene **firma ad hoc y Hardened Runtime**, sin excepciones para inyección, bibliotecas sin firmar ni depuración. No está firmada con Developer ID ni notarizada por Apple, por lo que Gatekeeper puede bloquear la primera apertura. Una comprobación correcta de la firma local no garantiza que otro Mac permita abrirla automáticamente. `BUILD-INFO.json` registra la firma real, el Team ID si existe, Hardened Runtime y si se validó un ticket de notarización de la app incluida.
 
 Si confías en el origen del archivo y macOS bloquea su apertura, revisa **Ajustes del Sistema → Privacidad y seguridad** después del intento. Si macOS ofrece **Abrir igualmente**, puedes utilizar esa excepción manual para esta app y confirmar su apertura. La disponibilidad de esa opción depende del sistema y de sus políticas. Consulta la [guía de Apple](https://support.apple.com/es-es/102445).
 
@@ -57,6 +57,28 @@ La autenticación de Git se configura en cada Mac; el proyecto no incluye creden
 
 El script compila las fuentes, genera el icono, crea `dist/ScreensControl.app` y comprueba su firma local. No descarga dependencias de código durante la compilación. El transporte DDC actual está implementado para Apple Silicon; DDC para Intel está pendiente, aunque brillo nativo y gamma pueden funcionar al compilar para Intel.
 
+### Firma Developer ID y notarización opcionales
+
+Esta ruta está preparada, pero requiere que el propietario disponga de un certificado **Developer ID Application** válido con su clave privada en el Llavero y de un perfil de `notarytool` previamente configurado por él. En la revisión de este equipo no se encontró ninguna identidad válida disponible para firma. Los scripts no crean cuentas, compran membresías, conceden permisos ni guardan contraseñas o certificados en el proyecto.
+
+Para firmar con tu certificado, indica su nombre completo de forma explícita:
+
+```sh
+SCREENSCONTROL_SIGN_IDENTITY='Developer ID Application: Tu nombre (TEAMID)' bash scripts/build-app.sh
+```
+
+Para enviar la app y el DMG al servicio de notarización de Apple, utiliza además el nombre de tu perfil existente del Llavero:
+
+```sh
+SCREENSCONTROL_SIGN_IDENTITY='Developer ID Application: Tu nombre (TEAMID)' \
+SCREENSCONTROL_NOTARY_PROFILE='Tu perfil existente' \
+bash scripts/package-installer.sh --notarize
+```
+
+`--notarize` realiza un envío a Apple; empaquetar sin ese argumento no envía la app. La ruta Developer ID utiliza sello de tiempo seguro, espera la aceptación de Apple y adjunta y valida los tickets de la app y del DMG antes de dejar el instalador final. Si falta el certificado, el perfil, las herramientas o la aceptación de Apple, el proceso termina con error y no afirma que el producto esté notarizado. Una firma local no sustituye esta validación. Referencia: [flujo de notarización de Apple](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
+
+Conserva la misma identidad de desarrollador entre versiones. Una identidad estable ayuda a que macOS reconozca la app, pero no garantiza por sí sola que todos los permisos sigan concedidos después de una actualización; hay que comprobarlos.
+
 Puedes mover la app compilada a `~/Applications` desde Finder antes de registrar el inicio de sesión. Cierra antes la copia abierta y abre después la de su ubicación definitiva.
 
 ## Fuentes, empaquetado y pruebas guardadas
@@ -70,7 +92,7 @@ bash scripts/build-app.sh
 bash scripts/package-installer.sh
 ```
 
-El resultado queda en `dist/installers/`, junto con `SHA256SUMS.txt` y `BUILD-INFO.json`. El primero permite comprobar la integridad del DMG; el segundo identifica la arquitectura, la firma, el ejecutable y el commit de las fuentes.
+El resultado queda en `dist/installers/`, junto con `SHA256SUMS.txt` y `BUILD-INFO.json`. El primero permite comprobar la integridad del DMG; el segundo identifica la arquitectura, la firma, el estado de Hardened Runtime, la evidencia de notarización de la app, el ejecutable y el commit de las fuentes. El campo `apple_notarized` sólo es verdadero si se ha validado un ticket adjunto a la app empaquetada; no se deduce de tener Developer ID.
 
 Para volver a compilar más adelante, conserva la carpeta del proyecto y repite `bash scripts/build-app.sh`. Para sustituir una copia instalada, sal de ScreensControl y conserva su ubicación definitiva. Tras reemplazarla, comprueba el inicio de sesión y Monitorización de entrada.
 

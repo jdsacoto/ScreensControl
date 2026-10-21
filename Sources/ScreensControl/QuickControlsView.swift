@@ -17,6 +17,7 @@ struct QuickControlsView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            SafetyNoticesView().padding(.horizontal, 18)
             ScrollView {
                 VStack(alignment: .leading, spacing: 17) {
                     if store.demo {
@@ -46,7 +47,7 @@ struct QuickControlsView: View {
                     }
                 }
                 .padding(18)
-                .disabled(store.loading || store.restoring)
+                .disabled(store.loading || store.controlsBlocked)
             }
             footer
         }
@@ -84,7 +85,7 @@ struct QuickControlsView: View {
                 else { Image(systemName: "arrow.clockwise") }
             }
             .buttonStyle(.plain).foregroundStyle(secondary)
-            .disabled(store.loading || store.restoring)
+            .disabled(store.loading || store.controlsBlocked)
             .help("Volver a detectar pantallas")
             .accessibilityLabel("Detectar pantallas")
         }
@@ -125,7 +126,7 @@ struct QuickControlsView: View {
                 set: { store.setDisplaysSleepEnabled($0) }
             ))
             .toggleStyle(.switch).controlSize(.small).font(.system(size: 11, weight: .medium))
-            .disabled(store.loading || store.restoring)
+            .disabled(store.loading || store.controlsBlocked)
             .accessibilityLabel("Apagar todas las pantallas y mantener el Mac activo")
             Text("Apaga la iluminación en 2 s y mantiene el Mac trabajando. Para recuperar: teclado/ratón o desconectar y reconectar el monitor externo dos veces.")
                 .font(.system(size: 9)).foregroundStyle(secondary).fixedSize(horizontal: false, vertical: true)

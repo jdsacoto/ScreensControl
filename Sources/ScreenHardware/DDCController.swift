@@ -22,7 +22,7 @@ import IOKit
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-public struct DDCValue: Equatable, Sendable {
+public struct DDCValue: Codable, Equatable, Sendable {
     public let current: UInt16
     public let maximum: UInt16
 
@@ -47,8 +47,21 @@ public final class DDCController {
     private let createService: CreateAVService?
     private let readI2C: I2COperation?
     private let writeI2C: I2COperation?
+    private let worker: DDCWorkerClient?
+    private let expectedIdentity: String?
 
-    public init() {
+    public convenience init() { self.init(direct: false, expectedIdentity: nil) }
+
+    /// Direct transport is reserved for the short-lived worker process. The GUI
+    /// never loads these private I/O entry points or waits inside their calls.
+    init(direct: Bool, expectedIdentity: String?) {
+        worker = direct ? nil : DDCWorkerClient()
+        self.expectedIdentity = expectedIdentity
+        guard direct else {
+            coreDisplayHandle = nil; ioKitHandle = nil
+            createInfo = nil; createService = nil; readI2C = nil; writeI2C = nil
+            return
+        }
         // These private entry points are optional. New macOS versions can remove
         // them; absence must disable hardware controls instead of preventing launch.
         let core = dlopen("/System/Library/Frameworks/CoreDisplay.framework/CoreDisplay", RTLD_LAZY | RTLD_LOCAL)
@@ -69,11 +82,22 @@ public final class DDCController {
     /// The physical I/O route exists. Probe individual VCP codes with `read`
     /// before enabling a control; an I/O route alone does not imply VCP support.
     public func supports(displayID: UInt32) -> Bool {
-        transport(for: displayID) != nil
+        if let worker {
+            guard let identity = DisplayIdentity.current(displayID) else { return false }
+            return worker.request(.supports, displayID: displayID, identity: identity)?.success == true
+        }
+        if let expectedIdentity, DisplayIdentity.current(displayID) != expectedIdentity { return false }
+        return transport(for: displayID) != nil
     }
 
     public func read(displayID: UInt32, code: UInt8) -> DDCValue? {
-        guard let identity = DisplayIdentity.current(displayID),
+        if let worker {
+            guard let identity = DisplayIdentity.current(displayID),
+                  let reply = worker.request(.read, displayID: displayID, identity: identity, code: code),
+                  reply.success else { return nil }
+            return reply.value
+        }
+        guard let identity = DisplayIdentity.current(displayID), expectedIdentity == nil || identity == expectedIdentity,
               let transport = transport(for: displayID), let readI2C, let writeI2C else { return nil }
         for _ in 0..<2 {
             guard DisplayIdentity.current(displayID) == identity else { return nil }
@@ -99,7 +123,11 @@ public final class DDCController {
     /// Input/power are sent once because they can remove the DDC channel. For
     /// those commands success means accepted for sending, not verified or awake.
     public func write(displayID: UInt32, code: UInt8, value: UInt16) -> Bool {
-        guard let identity = DisplayIdentity.current(displayID),
+        if let worker {
+            guard let identity = DisplayIdentity.current(displayID) else { return false }
+            return worker.request(.write, displayID: displayID, identity: identity, code: code, value: value)?.success == true
+        }
+        guard let identity = DisplayIdentity.current(displayID), expectedIdentity == nil || identity == expectedIdentity,
               let transport = transport(for: displayID), let writeI2C else { return false }
         var request = Self.writeRequest(code: code, value: value)
         for _ in 0..<Self.writeCycleCount(code: code) {
