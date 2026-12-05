@@ -1,6 +1,28 @@
-# Validación de ScreensControl 0.7
+# Validación de ScreensControl 0.8.0
 
-Este documento reúne comprobaciones realizadas el 21 de octubre de 2026 y distingue la versión correspondiente a cada prueba. Las pruebas físicas históricas se realizaron en la pantalla Retina integrada, con el proveedor de brillo nativo Apple. No había monitores externos accesibles desde la app durante esas pruebas. En 0.6 se comprobó el registro de inicio de sesión; no se repitieron las pruebas físicas ni se reinició el Mac.
+## Desconexión de la integrada en 0.8.0
+
+El 5 de diciembre de 2026 se probó el cambio de conexión con dobles de hardware, procesos de prueba y archivos temporales. El controlador exige una integrada identificada por UUID, un externo activo que pueda seguir mostrando el escritorio, la confirmación de arranque del guardián y una marca privada duradera antes de solicitar la desconexión. Si una vuelta por ajuste oscuro está pendiente, primero intenta recuperar una imagen visible.
+
+- **Política y plazo.** Se probaron los vetos por destino, visibilidad, reposo, recuperación y cierre, la pérdida del último externo y los despertares con y sin externo. Con reloj inyectado se verificaron la reconexión al llegar a 15 segundos, la confirmación a tiempo y la vigencia de esa confirmación hasta cerrar la app.
+- **Controlador y almacenamiento.** El backend simulado recibió las órdenes de deshabilitar y habilitar con el ID recordado aunque la integrada hubiera salido del inventario. Se probaron errores en ambas direcciones, reintentos, IDs reasignados y notificaciones tardías. La marca admite 64 bytes, comprueba versión, ID y UUID, y se crea con permisos 0600. Las pruebas rechazan corrupción, exceso de tamaño, enlaces y permisos abiertos e incluyen la lectura de un diario de color V1.
+- **Caída de la app.** El cierre del pipe de un padre simulado provocó una llamada de reconexión. La orden de parada limpia terminó sin esa llamada. Se comprobaron el rechazo de argumentos inválidos, la negativa a desconectar si el hijo no confirma su arranque y el envío de la orden limpia a un hijo de prueba.
+- **Integración en demostración.** Un ejecutable temporal ejercitó el mismo `DisplayStore` con el backend demo y dobles de energía, capa negra, teclado y trazas. Pasaron 19 comprobaciones que incluyeron conservar la fila de la integrada, bloquear ajustes, pausar la sincronización, confirmar el plazo y recuperar por topología, despertar, emergencia y salida. La comprobación se hizo sin presentar las ventanas de la app.
+
+### Resultados del 5 de diciembre
+
+- `swift build` de depuración completado sin errores ni avisos, con las cachés y la configuración de SwiftPM dentro de `.build`. XCTest aprobó **135 pruebas** (69 de ScreenCore y 66 de ScreenHardware). El ejecutor portable aprobó los mismos **135 casos, con 5342 aserciones y cero fallos**.
+- `bash scripts/build-app.sh` generó `dist/ScreensControl.app` **0.8.0, build 9**. Se verificó la firma ad hoc con Hardened Runtime. SwiftPM emitió dos avisos de obsolescencia del motor de construcción nativo que usa el script.
+- El ejecutable empaquetado, invocado con `--diagnose`, informó `builtInDisconnect: true` y `readOnly: true` en macOS 27.2.1 (26B131). CoreGraphics devolvió el código 0 con una lista de pantallas vacía desde esta sesión de terminal. El diagnóstico sólo resolvió el símbolo. La tabla de símbolos importados del binario contiene las funciones públicas de la transacción y ninguna referencia estática a las dos variantes privadas.
+- El SDK local declara que la referencia deja de ser válida cuando retorna `CGCompleteDisplayConfiguration`. Los errores anteriores a esa llamada cancelan la transacción abierta. Un error de finalización se propaga al controlador para conservar la vía de recuperación correspondiente.
+
+### Pendiente de comprobación física
+
+Con el MacBook Pro M2 Pro y su monitor externo queda por confirmar que macOS acepte las dos transacciones privadas con `.forSession`, retire realmente el panel del escritorio, traslade las ventanas, restrinja el puntero al externo y apague la retroiluminación. También quedan pendientes el regreso de la imagen y los controles en los dos paneles, los gestos de emergencia, la caída real con el guardián, el reposo y la pérdida del cable o dock, así como el restablecimiento al cerrar sesión o reiniciar. La ausencia del símbolo, una denegación de macOS o una incompatibilidad del monitor siguen siendo resultados posibles en otro equipo.
+
+## Comprobaciones históricas
+
+Las comprobaciones siguientes se realizaron el 21 de octubre de 2026 y distinguen la versión correspondiente a cada prueba. Las pruebas físicas históricas se realizaron en la pantalla Retina integrada, con el proveedor de brillo nativo Apple. No había monitores externos accesibles desde la app durante esas pruebas. En 0.6 se comprobó el registro de inicio de sesión; no se repitieron las pruebas físicas ni se reinició el Mac.
 
 La actualización 0.4.1 muestra los nombres de pantalla proporcionados por macOS y aclara la recuperación por cambios de monitores externos. Si macOS no informa un modelo específico, puede aparecer un nombre genérico. La recuperación observa la desaparición y reaparición de monitores; no determina si el cable es HDMI, USB-C a DisplayPort u otro. Las comprobaciones reales descritas abajo corresponden a las versiones indicadas; la recuperación mediante reconexión física y los controles de monitores externos siguen pendientes de validación.
 

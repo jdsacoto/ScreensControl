@@ -2,6 +2,23 @@ import XCTest
 @testable import ScreenCore
 
 final class ExternalDisplayRecoverySequenceTests: XCTestCase {
+    func testBuiltInDisconnectAndReconnectDoNotAdvanceExternalRecovery() {
+        func externalSnapshot(_ online: [String]) -> Set<String> {
+            Set(ExternalDisplayRecoverySequence.externalIDs(in: online) { $0 == "built-in" })
+        }
+        var sequence = ExternalDisplayRecoverySequence()
+        sequence.arm(connectedExternalIDs: externalSnapshot(["built-in", "external"]))
+        XCTAssertFalse(sequence.observe(connectedExternalIDs: externalSnapshot(["external"])))
+        XCTAssertFalse(sequence.observe(connectedExternalIDs: externalSnapshot(["built-in", "external"])))
+        XCTAssertEqual(sequence.completedCycles, 0)
+        XCTAssertFalse(sequence.observe(connectedExternalIDs: externalSnapshot(["built-in"])))
+        XCTAssertFalse(sequence.observe(connectedExternalIDs: externalSnapshot(["external"])))
+        XCTAssertEqual(sequence.completedCycles, 1)
+        XCTAssertFalse(sequence.observe(connectedExternalIDs: externalSnapshot(["built-in", "external"])))
+        XCTAssertFalse(sequence.observe(connectedExternalIDs: externalSnapshot(["built-in"])))
+        XCTAssertTrue(sequence.observe(connectedExternalIDs: externalSnapshot(["built-in", "external"])))
+    }
+
     func testTwoCompleteCyclesTriggerRecoveryOnceAndDisarm() {
         var sequence = ExternalDisplayRecoverySequence()
         sequence.arm(connectedExternalIDs: ["external"])

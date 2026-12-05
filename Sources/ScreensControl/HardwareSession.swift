@@ -5,14 +5,19 @@ import ScreenHardware
 /// conformance is justified by confining every operation to this one serial queue.
 final class HardwareSession: @unchecked Sendable {
     private let hardware: DisplayHardware
+    private let connection: DisplayConnectionController
     private let queue = DispatchQueue(label: "app.screenscontrol.hardware", qos: .userInitiated)
 
     init(persistenceEnabled: Bool = true) {
-        hardware = DisplayHardware(persistenceEnabled: persistenceEnabled)
+        connection = DisplayConnectionController(demo: !persistenceEnabled)
+        hardware = DisplayHardware(persistenceEnabled: persistenceEnabled, connection: connection)
     }
 
     func perform(_ action: @escaping @Sendable (DisplayHardware) -> Void) {
         queue.async { action(self.hardware) }
     }
 
+    func performConnection(_ action: @escaping @Sendable (DisplayConnectionController, DisplayHardware) -> Void) {
+        queue.async { action(self.connection, self.hardware) }
+    }
 }

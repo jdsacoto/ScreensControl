@@ -1,6 +1,6 @@
-# Instalar ScreensControl 0.7.0
+# Instalar ScreensControl 0.8.0
 
-Descarga **ScreensControl-0.7.0-AppleSilicon.dmg** desde los adjuntos de la [release privada v0.7.0](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.7.0) para instalar sin compilar. Necesitas una cuenta de GitHub con acceso al repositorio.
+La versión 0.8.0 de esta rama se obtiene compilando la carpeta local del proyecto. Para instalar una versión ya publicada sin compilar, consulta los DMG adjuntos a las releases y comprueba la versión que indica el archivo. Necesitas una cuenta de GitHub con acceso al repositorio. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
 
 El [repositorio jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl) también conserva las fuentes, los scripts, las pruebas y la documentación para reconstruir la app cuando quieras.
 
@@ -9,7 +9,7 @@ El [repositorio jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensCont
 Requiere un Mac con **Apple Silicon (arm64)**. El ejecutable declara macOS 13.0 como mínimo; la validación actual se realizó en macOS 27. Este DMG no es para Intel. No necesitas Xcode, Command Line Tools ni un compilador para usar la app empaquetada.
 
 1. Si ya utilizas ScreensControl, desactiva **Abrir al iniciar sesión** antes de sustituir o mover esa copia y utiliza **Salir y restaurar** para cerrarla. Evita abrir dos copias reales a la vez.
-2. Descarga **ScreensControl-0.7.0-AppleSilicon.dmg** desde los adjuntos de la release.
+2. Descarga el DMG para Apple Silicon desde los adjuntos de la versión elegida.
 3. Abre el DMG y arrastra **ScreensControl.app** a **Aplicaciones**. Si sustituyes una instalación anterior, debe estar cerrada.
 4. Expulsa el DMG y abre **ScreensControl.app** desde **Aplicaciones**. Usa la copia instalada, no la imagen montada, para configurar el inicio de sesión.
 5. Activa **Abrir al iniciar sesión** desde esa copia si quieres que se abra con tu usuario. En el equipo original se había registrado la app de `dist/`; el registro debe reconfigurarse desde su ubicación instalada.
@@ -44,13 +44,10 @@ La compilación requiere Command Line Tools de Apple con Swift 5.9 o posterior, 
 xcode-select --install
 ```
 
-Desde la carpeta donde quieras conservar el proyecto:
+Para compilar 0.8.0, ejecuta este comando en la carpeta del proyecto que contiene la desconexión de la integrada:
 
 ```sh
-git clone https://github.com/jdsacoto/ScreensControl.git
-cd ScreensControl
 bash scripts/build-app.sh
-open dist/ScreensControl.app
 ```
 
 La autenticación de Git se configura en cada Mac; el proyecto no incluye credenciales. Puedes consultar el compilador disponible con `swift --version`. No necesitas una cuenta de desarrollador de Apple para esta compilación local con firma ad hoc.

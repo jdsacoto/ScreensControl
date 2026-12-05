@@ -17,6 +17,12 @@ public struct ExternalDisplayRecoverySequence {
         self.requiredCycles = max(1, requiredCycles)
     }
 
+    /// A built-in display can disappear and return when the app reconfigures
+    /// it. Only the external portion of each snapshot may count toward rescue.
+    public static func externalIDs<ID>(in onlineIDs: [ID], isBuiltIn: (ID) -> Bool) -> [ID] {
+        onlineIDs.filter { !isBuiltIn($0) }
+    }
+
     public mutating func arm(connectedExternalIDs: Set<String>) {
         completedCycles = 0
         isArmed = true

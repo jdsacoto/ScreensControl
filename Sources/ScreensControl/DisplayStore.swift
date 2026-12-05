@@ -7,7 +7,7 @@ import ScreenHardware
 struct DisplayItem: Identifiable, Sendable {
     let id: UInt32
     let stableID: String
-    let name: String
+    var name: String
     let builtIn: Bool
     let isMain: Bool
     let resolution: String
@@ -24,6 +24,7 @@ struct DisplayItem: Identifiable, Sendable {
     var blackedOut = false
     var blackoutHasTimeout = false
     var suspended = false
+    var disconnected = false
 }
 
 @MainActor final class DisplayStore: ObservableObject {
@@ -83,14 +84,29 @@ struct DisplayItem: Identifiable, Sendable {
     private var darkAdjustments: [UInt32: DarkRecord] = [:]
     private var darkAdjustmentTimer: Timer?
 
-    var controlsBlocked: Bool { restoring || checkingRecovery || pendingRecovery != nil || shuttingDown || safetyRecoveryInProgress }
+    @Published private var connectionAvailable = false
+    @Published private var disconnectRequest: Progress?
+    @Published private var reconnecting = false
+    @Published private var connectionRecord: BuiltInDisconnectRecord?
+    @Published private var markerReadError: String?
+    @Published private(set) var disconnectTrialSeconds: Int?
+    private var trial = BuiltInDisconnectTrial()
+    private var connectionTimer: Timer?
+    private var guardCheckPending = false
+    private var reconnectRetryAt: TimeInterval?
+    private var markerRetryDelay: TimeInterval = 2
+    private var reconnectCompletions: [(Bool) -> Void] = []
+    private var connectedBuiltIn: DisplayItem?
+    private var externalIDsBeforeConfiguration: Set<String>?
+
+    var controlsBlocked: Bool { disconnectRequest != nil || reconnecting || restoring || checkingRecovery || pendingRecovery != nil || shuttingDown || safetyRecoveryInProgress }
 
     var selected: DisplayItem? { displays.first { $0.id == selectedID } }
     var visibleCount: Int {
-        let connected = Set(NSScreen.screens.compactMap { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value })
-        return displays.filter { !$0.blackedOut && !$0.suspended && (demo || connected.contains($0.id)) }.count
+        let connected = demo ? Set(displays.map(\.id)) : Set(NSScreen.screens.compactMap { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value })
+        return displays.filter { !$0.disconnected && !$0.blackedOut && !$0.suspended && connected.contains($0.id) }.count
     }
-    var hasSyncSource: Bool { displays.contains { $0.builtIn && $0.backend == .apple } }
+    var hasSyncSource: Bool { displays.contains { $0.builtIn && !$0.disconnected && $0.backend == .apple } }
     var externalMonitorSummary: String {
         externalMonitorNames.isEmpty ? "Ningún monitor externo conectado" : externalMonitorNames.joined(separator: "\n")
     }
@@ -117,28 +133,25 @@ struct DisplayItem: Identifiable, Sendable {
             self.status = "Pantallas reactivadas · el Mac vuelve a su reposo normal"
             // A first external-monitor reconnection can wake macOS. Keep the second-cycle
             // recovery armed briefly so it can still clear stuck display state.
-            self.recoveryExpiry?.invalidate()
-            let timer = Timer(timeInterval: 120, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated { self?.resetExternalDisplayRecovery() }
-            }
-            self.recoveryExpiry = timer
-            RunLoop.main.add(timer, forMode: .common)
+            if self.connectionRecord == nil { self.expireExternalRecoveryAfterWake() }
         }
     }
 
     func start() {
         guard !started else { return }
         started = true
-        if demo { refresh() }
-        else {
-            session.perform { [weak self] hardware in
-                let recovery = hardware.pendingRecovery
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.pendingRecovery = recovery
-                    self.checkingRecovery = false
-                    self.refresh()
-                }
+        session.performConnection { [weak self] connection, hardware in
+            let recovery = hardware.pendingRecovery
+            let mustRecover = BuiltInDisconnectPolicy.requiresReconnect(.startup,
+                hasMarker: connection.record != nil || connection.markerReadError != nil, hasOnlineExternal: false)
+            let recovered = !mustRecover || connection.reconnect()
+            let state = ConnectionState(connection)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.pendingRecovery = recovery
+                self.checkingRecovery = false
+                self.applyConnectionState(state, success: recovered)
+                self.refresh(clearError: recovered && state.markerReadError == nil)
             }
         }
         syncTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -154,6 +167,7 @@ struct DisplayItem: Identifiable, Sendable {
     func emergencyRecoverDisplays() {
         // Wake unconditionally: the first press may already have awakened macOS,
         // even though a stuck overlay or zero-brightness panel still needs rescue.
+        disconnectRequest?.cancel()
         setDisplaysSleepEnabled(false)
         blackout.restoreAll()
         if pendingRecovery != nil { recoverPreviousSession(); return }
@@ -165,7 +179,7 @@ struct DisplayItem: Identifiable, Sendable {
             sleepRequestID = UUID()
             displaysSleepEnabled = false
             if !demo { displaySleep.wakeDisplays() }
-            resetExternalDisplayRecovery()
+            if connectionRecord == nil { resetExternalDisplayRecovery() }
             status = "Pantallas reactivadas"
             return
         }
@@ -192,7 +206,7 @@ struct DisplayItem: Identifiable, Sendable {
                 self.status = "Pantallas en reposo · Mac activo · teclado/ratón o dos ciclos de monitor externo para recuperar"
             case .failure(let failure):
                 self.displaysSleepEnabled = false
-                self.resetExternalDisplayRecovery()
+                if self.connectionRecord == nil { self.resetExternalDisplayRecovery() }
                 self.error = "No se pudieron apagar las pantallas: \(failure.localizedDescription)"
                 self.status = "Modo de pantallas apagadas no activado"
             }
@@ -207,14 +221,23 @@ struct DisplayItem: Identifiable, Sendable {
     private func onlineExternalDisplayIDs() -> [UInt32] {
         // NSScreen only describes drawable screens and may omit a mirror target.
         // Online displays also include mirrored and sleeping physical outputs.
+        func isBuiltIn(_ id: UInt32) -> Bool {
+            if CGDisplayIsBuiltin(id) != 0 { return true }
+            // The built-in classification and UUID can momentarily disappear
+            // before the old ID leaves the list. A new UUID is a different panel.
+            let known = connectionRecord?.displayID == id ? connectionRecord?.identity.uuidString :
+                displays.first { $0.builtIn && $0.id == id }?.stableID
+            guard let known else { return false }
+            return DisplayIdentity.current(id).map { $0 == known } ?? true
+        }
         var ids = [CGDirectDisplayID](repeating: 0, count: 64)
         var count: UInt32 = 0
         if CGGetOnlineDisplayList(UInt32(ids.count), &ids, &count) == .success {
-            return ids.prefix(min(Int(count), ids.count)).filter { CGDisplayIsBuiltin($0) == 0 }
+            return ExternalDisplayRecoverySequence.externalIDs(in: Array(ids.prefix(min(Int(count), ids.count))), isBuiltIn: isBuiltIn)
         }
         return NSScreen.screens.compactMap { screen in
             guard let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value,
-                  CGDisplayIsBuiltin(id) == 0 else { return nil }
+                  !isBuiltIn(id) else { return nil }
             return id
         }
     }
@@ -242,6 +265,15 @@ struct DisplayItem: Identifiable, Sendable {
         return name.isEmpty ? (builtIn ? "Pantalla del MacBook" : "Monitor externo") : name
     }
 
+    private func expireExternalRecoveryAfterWake() {
+        recoveryExpiry?.invalidate()
+        let timer = Timer(timeInterval: 120, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.resetExternalDisplayRecovery() }
+        }
+        recoveryExpiry = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     private func resetExternalDisplayRecovery() {
         recoveryExpiry?.invalidate()
         recoveryExpiry = nil
@@ -251,14 +283,22 @@ struct DisplayItem: Identifiable, Sendable {
 
     func handleDisplayTopologyChange() {
         updateExternalMonitorNames()
-        blackout.restoreAll()
-        if externalDisplayRecovery.observe(connectedExternalIDs: currentExternalIDs()) {
+        let externals = currentExternalIDs()
+        if externals != externalIDsBeforeConfiguration { blackout.restoreAll() }
+        externalIDsBeforeConfiguration = nil
+        if externalDisplayRecovery.observe(connectedExternalIDs: externals) {
             emergencyRecoverDisplays()
             status = "Dos ciclos de monitor externo detectados · restauración de emergencia"
             return
         }
         recoveryCycles = externalDisplayRecovery.completedCycles
-        if !displaysSleepEnabled { refresh() }
+        reconnectIfNeeded(.topologyChange) { success in
+            if !self.displaysSleepEnabled { self.refresh(clearError: success) }
+        }
+    }
+
+    func handleWake() {
+        reconnectIfNeeded(.wake) { self.refresh(clearError: $0) }
     }
 
     func refresh(clearError: Bool = true) {
@@ -270,6 +310,7 @@ struct DisplayItem: Identifiable, Sendable {
         }
         if demo {
             if displays.isEmpty { displays = Self.demoDisplays; selectedID = displays.first?.id }
+            includeDisconnectedBuiltIn()
             updateExternalMonitorNames()
             status = "Demostración activa · los controles no modifican hardware"
             return
@@ -316,10 +357,11 @@ struct DisplayItem: Identifiable, Sendable {
                     result.suspended = item.powerState == 1 ? false : old.suspended
                     return result
                 }
-                if !items.contains(where: { $0.id == self.selectedID }) { self.selectedID = items.first?.id }
+                self.includeDisconnectedBuiltIn()
+                if !self.displays.contains(where: { $0.id == self.selectedID }) { self.selectedID = self.displays.first?.id }
                 self.loading = false
                 self.status = items.isEmpty ? "No hay pantallas accesibles en esta sesión de macOS" : "\(items.count) pantalla\(items.count == 1 ? "" : "s") detectada\(items.count == 1 ? "" : "s")"
-                if !self.hasSyncSource { self.syncEnabled = false }
+                if !self.hasSyncSource && self.connectionRecord == nil && self.disconnectRequest == nil { self.syncEnabled = false }
                 if self.refreshPending {
                     let clearError = self.refreshPendingClearsError
                     self.refreshPending = false
@@ -331,7 +373,7 @@ struct DisplayItem: Identifiable, Sendable {
     }
 
     private func schedule(id: UInt32, control: String, operation: @escaping @Sendable (DisplayHardware) -> Bool) {
-        guard let display = displays.first(where: { $0.id == id }) else { return }
+        guard let display = displays.first(where: { $0.id == id && !$0.disconnected }) else { return }
         let key = "\(id)-\(control)"
         let revision = UUID()
         revisions[key] = revision
@@ -401,7 +443,7 @@ struct DisplayItem: Identifiable, Sendable {
     }
 
     func setBrightness(_ id: UInt32, value: Double) {
-        guard !controlsBlocked, value.isFinite, let i = index(id), !displays[i].suspended else { return }
+        guard !controlsBlocked, value.isFinite, let i = index(id), !displays[i].disconnected, !displays[i].suspended else { return }
         let previous = displays[i].settings
         displays[i].settings.brightness = min(1, max(0, value))
         trackDarkAdjustment(id: id, previous: previous)
@@ -418,7 +460,7 @@ struct DisplayItem: Identifiable, Sendable {
     }
 
     func setColor(_ id: UInt32, change: (inout DisplaySettings) -> Void) {
-        guard !controlsBlocked, let i = index(id), !displays[i].suspended else { return }
+        guard !controlsBlocked, let i = index(id), !displays[i].disconnected, !displays[i].suspended else { return }
         let previous = displays[i].settings
         change(&displays[i].settings)
         displays[i].settings = displays[i].settings.normalized()
@@ -435,7 +477,7 @@ struct DisplayItem: Identifiable, Sendable {
     }
 
     func setVCP(_ id: UInt32, code: UInt8, value: Double) {
-        guard !controlsBlocked, value.isFinite, let i = index(id), !displays[i].suspended else { return }
+        guard !controlsBlocked, value.isFinite, let i = index(id), !displays[i].disconnected, !displays[i].suspended else { return }
         let maxValue = code == 0x12 ? displays[i].contrastMax : displays[i].volumeMax
         let normalized = min(1, max(0, value))
         if code == 0x12 { displays[i].contrast = normalized } else { displays[i].volume = normalized }
@@ -444,13 +486,13 @@ struct DisplayItem: Identifiable, Sendable {
     }
 
     func switchInput(_ id: UInt32, identity: String, input: UInt16) {
-        guard !controlsBlocked, let i = index(id), displays[i].stableID == identity, !displays[i].suspended else { return }
+        guard !controlsBlocked, let i = index(id), !displays[i].disconnected, displays[i].stableID == identity, !displays[i].suspended else { return }
         displays[i].input = input
         schedule(id: id, control: "Entrada de vídeo") { $0.setVCP(id, code: 0x60, value: input) }
     }
 
     func suspend(_ id: UInt32, identity: String) {
-        guard !controlsBlocked, let i = index(id), !displays[i].builtIn, displays[i].powerSupported,
+        guard !controlsBlocked, !loading, let i = index(id), !displays[i].builtIn, displays[i].powerSupported,
               displays[i].stableID == identity,
               !displays[i].blackedOut, !displays[i].suspended, visibleCount > 1,
               demo || CGDisplayIsActive(id) != 0 else { return }
@@ -471,7 +513,7 @@ struct DisplayItem: Identifiable, Sendable {
     }
 
     func setScreenEnabled(id: UInt32, identity: String, enabled: Bool) {
-        guard !controlsBlocked, let i = index(id), displays[i].stableID == identity else { return }
+        guard !controlsBlocked, let i = index(id), !displays[i].disconnected, displays[i].stableID == identity else { return }
         if enabled {
             guard !displays[i].suspended else { error = "Este monitor está suspendido por DDC. Enciéndelo con su botón físico y vuelve a detectar."; return }
             if !demo { blackout.restore(id) }
@@ -500,7 +542,7 @@ struct DisplayItem: Identifiable, Sendable {
     }
 
     func applyPreset(_ preset: DisplayPreset) {
-        guard !controlsBlocked, let id = selectedID, let i = index(id), !displays[i].suspended else { return }
+        guard !controlsBlocked, let id = selectedID, let i = index(id), !displays[i].disconnected, !displays[i].suspended else { return }
         let previous = displays[i].settings
         var safe = preset.settings.normalized()
         safe.softwareDimming = max(0.1, safe.softwareDimming)
@@ -535,7 +577,7 @@ struct DisplayItem: Identifiable, Sendable {
         guard !shuttingDown else { return }
         if pendingRecovery != nil { recoverPreviousSession(); return }
         if displaysSleepEnabled || displaySleep.isKeepingMacAwake { setDisplaysSleepEnabled(false) }
-        resetExternalDisplayRecovery()
+        if id == nil || id == connectionRecord?.displayID || connectionRecord == nil { resetExternalDisplayRecovery() }
         guard !restoring else { if ensureVisible { emergencyRecoveryPending = true }; return }
         cancelDarkAdjustments(id)
         for item in pending.values { item.invalidate() }
@@ -543,7 +585,20 @@ struct DisplayItem: Identifiable, Sendable {
         for key in Array(buffers.keys) { buffers[key]?.cancelPending() }
         syncEnabled = false; lastSourceBrightness = nil
         if let id { blackout.restore(id) } else { blackout.restoreAll() }
+        restoring = true
+        let restoreSettings: (Bool) -> Void = { success in
+            self.restoreSettings(id, ensureVisible: ensureVisible, connectionRestored: success)
+        }
+        if id == nil || id == connectionRecord?.displayID || disconnectRequest != nil {
+            reconnectIfNeeded(ensureVisible ? .emergency : .restore, completion: restoreSettings)
+        } else {
+            restoreSettings(true)
+        }
+    }
+
+    private func restoreSettings(_ id: UInt32?, ensureVisible: Bool, connectionRestored: Bool) {
         if demo {
+            restoring = false
             let target = id
             displays = displays.map { item in
                 guard target == nil || target == item.id else { return item }
@@ -552,12 +607,18 @@ struct DisplayItem: Identifiable, Sendable {
             status = "Valores iniciales restaurados en la vista previa"
             return
         }
-        restoring = true
         status = "Restaurando valores de esta sesión…"
-        let targets = displays.map { EmergencyDisplayTarget(id: $0.id, identity: $0.stableID, backend: $0.backend) }
+        let targets = displays.filter { !$0.disconnected }.map { EmergencyDisplayTarget(id: $0.id, identity: $0.stableID, backend: $0.backend) }
         session.perform { [weak self] hardware in
             guard let self else { return }
-            let success = ensureVisible ? hardware.emergencyRecover(targets) : (id.map { hardware.restore($0) } ?? hardware.restoreAll())
+            let success: Bool
+            if ensureVisible {
+                success = hardware.emergencyRecover(targets) && connectionRestored
+            } else if let id {
+                success = connectionRestored && hardware.restore(id)
+            } else {
+                success = hardware.restoreAll() && connectionRestored
+            }
             DispatchQueue.main.async {
                 self.restoring = false
                 for index in self.displays.indices where id == nil || self.displays[index].id == id {
@@ -581,13 +642,21 @@ struct DisplayItem: Identifiable, Sendable {
     }
 
     func recoverPreviousSession() {
-        guard !demo, pendingRecovery != nil, !restoring, !shuttingDown else { return }
+        guard !demo, !restoring, !shuttingDown else { return }
+        guard pendingRecovery != nil else {
+            reconnectIfNeeded(.startup) { self.refresh(clearError: $0) }
+            return
+        }
         restoring = true
         syncEnabled = false
         cancelDarkAdjustments()
         blackout.restoreAll()
+        reconnectIfNeeded(.restore) { self.recoverPreviousSettings(connectionRestored: $0) }
+    }
+
+    private func recoverPreviousSettings(connectionRestored: Bool) {
         session.perform { [weak self] hardware in
-            let success = hardware.recoverPending(includeDisruptiveChanges: false)
+            let success = hardware.recoverPending(includeDisruptiveChanges: false) && connectionRestored
             let remaining = hardware.pendingRecovery
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -656,7 +725,7 @@ struct DisplayItem: Identifiable, Sendable {
         updateDarkAdjustmentTimer()
     }
 
-    private func revertDarkAdjustment(_ id: UInt32) {
+    private func revertDarkAdjustment(_ id: UInt32, whenVisible: (() -> Void)? = nil) {
         guard var record = darkAdjustments[id], !record.isReverting else { return }
         guard let i = index(id),
               displays[i].stableID == record.identity,
@@ -678,10 +747,13 @@ struct DisplayItem: Identifiable, Sendable {
         if demo {
             darkAdjustments.removeValue(forKey: id)
             status = "Ajuste muy oscuro revertido en la demostración"
+            updateDarkAdjustmentTimer()
+            whenVisible?()
             return
         }
         record.isReverting = true
         darkAdjustments[id] = record
+        updateDarkAdjustmentTimer()
         let identity = record.identity
         session.perform { [weak self] hardware in
             var success = false
@@ -701,7 +773,6 @@ struct DisplayItem: Identifiable, Sendable {
                 if success {
                     self.darkAdjustments.removeValue(forKey: id)
                     self.status = "Ajuste muy oscuro recuperado"
-                    self.refresh(clearError: false)
                 } else {
                     current.isReverting = false
                     current.retryAfter = ProcessInfo.processInfo.systemUptime + 2
@@ -709,6 +780,10 @@ struct DisplayItem: Identifiable, Sendable {
                     self.error = "No se ha confirmado una imagen visible. La recuperación se reintentará; si el monitor está apagado, usa su botón físico."
                 }
                 self.updateDarkAdjustmentTimer()
+                if success {
+                    if let whenVisible { whenVisible() }
+                    else { self.refresh(clearError: false) }
+                }
             }
         }
     }
@@ -721,7 +796,7 @@ struct DisplayItem: Identifiable, Sendable {
 
     func shutdown(completion: @escaping (Bool) -> Void) {
         shuttingDown = true
-        if displaysSleepEnabled || displaySleep.isKeepingMacAwake { displaySleep.wakeDisplays() }
+        if !demo && (displaysSleepEnabled || displaySleep.isKeepingMacAwake) { displaySleep.wakeDisplays() }
         displaySleep.stopKeepingMacAwake()
         resetExternalDisplayRecovery()
         displaysSleepEnabled = false
@@ -732,10 +807,12 @@ struct DisplayItem: Identifiable, Sendable {
         for key in Array(buffers.keys) { buffers[key]?.cancelPending() }
         revisions.removeAll()
         blackout.restoreAll()
-        if demo { DispatchQueue.main.async { completion(true) }; return }
-        session.perform { hardware in
-            let success = hardware.restoreAll()
-            DispatchQueue.main.async { completion(success) }
+        reconnectIfNeeded(.shutdown) { connectionRestored in
+            if self.demo { completion(connectionRestored); return }
+            self.session.perform { hardware in
+                let success = hardware.restoreAll() && connectionRestored
+                DispatchQueue.main.async { completion(success) }
+            }
         }
     }
 
@@ -752,17 +829,18 @@ struct DisplayItem: Identifiable, Sendable {
 
     private func pollSync() {
         guard syncEnabled, !syncInFlight, !loading, !controlsBlocked, !displaysSleepEnabled,
-              let source = displays.first(where: { $0.builtIn && $0.backend == .apple }), !demo else { return }
+              let source = displays.first(where: { $0.builtIn && !$0.disconnected && $0.backend == .apple }), !demo else { return }
         syncInFlight = true
         session.perform { [weak self] hardware in
             guard let self else { return }
             let value = hardware.readBrightness(source.id, backend: .apple)
             DispatchQueue.main.async {
                 self.syncInFlight = false
-                guard self.syncEnabled, let value else { return }
+                guard self.syncEnabled, !self.controlsBlocked, let i = self.index(source.id),
+                      !self.displays[i].disconnected, self.displays[i].stableID == source.stableID, let value else { return }
                 guard self.lastSourceBrightness == nil || abs(value - self.lastSourceBrightness!) > 0.015 else { return }
                 self.lastSourceBrightness = value
-                if let i = self.index(source.id) { self.displays[i].settings.brightness = value }
+                self.displays[i].settings.brightness = value
                 for display in self.displays where !display.builtIn && !display.suspended { self.setBrightness(display.id, value: value) }
             }
         }
@@ -772,8 +850,223 @@ struct DisplayItem: Identifiable, Sendable {
         var internalSettings = DisplaySettings(); internalSettings.brightness = 0.72
         var externalSettings = DisplaySettings(); externalSettings.brightness = 0.65
         return [
-            DisplayItem(id: 1, stableID: "demo-internal", name: "Pantalla del MacBook", builtIn: true, isMain: true, resolution: "3024 × 1964", backend: .apple, gammaSupported: true, settings: internalSettings),
+            DisplayItem(id: 1, stableID: DisplayConnectionController.demoBuiltInIdentity.uuidString, name: "Pantalla del MacBook", builtIn: true, isMain: true, resolution: "3024 × 1964", backend: .apple, gammaSupported: true, settings: internalSettings),
             DisplayItem(id: 2, stableID: "demo-external", name: "Monitor de escritorio", builtIn: false, isMain: false, resolution: "3840 × 2160", backend: .ddc, gammaSupported: true, settings: externalSettings, contrast: 0.7, volume: 0.35, input: 0x0F, powerSupported: true)
         ]
+    }
+}
+
+private struct ConnectionState: Sendable {
+    let available: Bool
+    let record: BuiltInDisconnectRecord?
+    let markerReadError: String?
+    let error: String?
+
+    init(_ controller: DisplayConnectionController) {
+        available = controller.isAvailable
+        record = controller.record
+        markerReadError = controller.markerReadError
+        error = controller.errorMessage
+    }
+}
+
+extension DisplayStore {
+    /// An external must still be the display for which we know the blackout and DDC state.
+    private var eligibleExternals: [(id: UInt32, state: BuiltInDisconnectPolicy.External)] {
+        let online = demo ? Set(displays.map(\.id)) : Set(onlineExternalDisplayIDs())
+        return displays.filter { !$0.builtIn }.map { display in
+            let samePanel = demo || DisplayIdentity.current(display.id) == display.stableID
+            let active = demo || (CGDisplayIsActive(display.id) != 0 && CGDisplayIsAsleep(display.id) == 0)
+            let ddcAsleep = display.powerState.map { (2...5).contains($0) } ?? false
+            return (display.id, .init(online: samePanel && online.contains(display.id), active: active,
+                                      blackedOut: display.blackedOut, suspended: display.suspended || ddcAsleep))
+        }
+    }
+
+    var builtInDisconnectBlockedReason: String? {
+        if shuttingDown { return "La app está restaurando las pantallas para salir." }
+        if reconnecting || disconnectRequest != nil { return "Se está cambiando la conexión de la integrada." }
+        if connectionRecord != nil { return nil }
+        if let markerReadError { return "No se puede leer la marca de la integrada. \(markerReadError)" }
+        let builtIn = displays.first { $0.builtIn }
+        let reason = BuiltInDisconnectPolicy.blockedReason(isBuiltIn: builtIn != nil, isAvailable: connectionAvailable,
+            externals: eligibleExternals.map(\.state), displaysAsleep: displaysSleepEnabled || (!demo && displaySleep.displaysAreAsleep),
+            controlsBlocked: controlsBlocked || loading, recoveryPending: pendingRecovery != nil, shuttingDown: shuttingDown)
+        if let reason { return reason }
+        guard let builtIn, UUID(uuidString: builtIn.stableID) != nil else { return "Falta la identidad de la integrada." }
+        return nil
+    }
+
+    func toggleBuiltInDisconnect() { setBuiltInDisconnected(connectionRecord == nil) }
+
+    func setBuiltInDisconnected(_ disconnected: Bool) {
+        if !disconnected {
+            reconnectIfNeeded(.restore) { self.refresh(clearError: $0) }
+            return
+        }
+        if let reason = builtInDisconnectBlockedReason { error = reason; return }
+        guard connectionRecord == nil, let panel = displays.first(where: { $0.builtIn }),
+              let identity = UUID(uuidString: panel.stableID) else { return }
+        // Resolve a pending dark preview while writes are still possible. A
+        // failed rescue keeps its retry and never proceeds to disconnection.
+        if darkAdjustments[panel.id] != nil {
+            revertDarkAdjustment(panel.id) { [weak self] in self?.setBuiltInDisconnected(true) }
+            return
+        }
+        let eligible = Set(eligibleExternals.compactMap { $0.state.isVisible ? $0.id : nil })
+        let request = Progress(totalUnitCount: 1)
+        disconnectRequest = request
+        let initialExternals = currentExternalIDs()
+        externalIDsBeforeConfiguration = initialExternals
+        connectedBuiltIn = panel
+        if !demo { blackout.restore(panel.id) }
+        if let i = index(panel.id) {
+            displays[i].blackedOut = false
+            displays[i].blackoutHasTimeout = false
+            connectedBuiltIn = displays[i]
+        }
+        cancelDarkAdjustments(panel.id)
+        for key in buffers.keys.filter({ $0.hasPrefix("\(panel.id)-") }) {
+            pending.removeValue(forKey: key)?.invalidate()
+            buffers[key]?.cancelPending()
+            revisions.removeValue(forKey: key)
+        }
+        lastSourceBrightness = nil
+        session.performConnection { [weak self] connection, hardware in
+            let recovery = hardware.pendingRecovery
+            let success = recovery == nil && !request.isCancelled &&
+                connection.disconnect(displayID: panel.id, identity: identity, eligibleExternalIDs: eligible,
+                                      stillRequested: { !request.isCancelled })
+            let state = ConnectionState(connection)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.disconnectRequest = nil
+                if let recovery { self.pendingRecovery = recovery }
+                self.applyConnectionState(state, success: success)
+                if success && !self.reconnecting {
+                    self.trial.begin()
+                    self.disconnectTrialSeconds = self.trial.secondsRemaining
+                    self.externalDisplayRecovery.arm(connectedExternalIDs: initialExternals)
+                    _ = self.externalDisplayRecovery.observe(connectedExternalIDs: self.currentExternalIDs())
+                    self.recoveryCycles = 0
+                    self.recoveryExpiry?.invalidate()
+                    self.status = "Pantalla integrada desconectada"
+                    self.reconnectIfNeeded(.topologyChange)
+                }
+            }
+        }
+    }
+
+    func confirmBuiltInDisconnect() {
+        guard !reconnecting, !shuttingDown else { return }
+        trial.confirm()
+        disconnectTrialSeconds = trial.secondsRemaining
+    }
+
+    private func reconnectIfNeeded(_ event: BuiltInDisconnectPolicy.Event, completion: ((Bool) -> Void)? = nil) {
+        let possibleMarker = connectionRecord != nil || disconnectRequest != nil || checkingRecovery || markerReadError != nil
+        guard possibleMarker, BuiltInDisconnectPolicy.requiresReconnect(event, hasMarker: true,
+            hasOnlineExternal: (event == .wake || event == .topologyChange) && !currentExternalIDs().isEmpty) else {
+            completion?(true)
+            return
+        }
+        disconnectRequest?.cancel()
+        if let completion { reconnectCompletions.append(completion) }
+        guard !reconnecting else { return }
+        reconnecting = true
+        externalIDsBeforeConfiguration = currentExternalIDs()
+        session.performConnection { [weak self] connection, _ in
+            let success = connection.reconnect()
+            let state = ConnectionState(connection)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.reconnecting = false
+                self.applyConnectionState(state, success: success)
+                if success {
+                    self.status = "Pantalla integrada reconectada"
+                    if !self.displaysSleepEnabled {
+                        if event == .topologyChange || event == .wake {
+                            self.expireExternalRecoveryAfterWake()
+                        } else { self.resetExternalDisplayRecovery() }
+                    }
+                }
+                let callbacks = self.reconnectCompletions
+                self.reconnectCompletions.removeAll()
+                callbacks.forEach { $0(success) }
+            }
+        }
+    }
+
+    private func applyConnectionState(_ state: ConnectionState, success: Bool) {
+        connectionAvailable = state.available
+        connectionRecord = state.record
+        markerReadError = state.markerReadError
+        if let message = state.markerReadError ?? (success ? nil : state.error) { error = message }
+        if state.record != nil || state.markerReadError != nil {
+            includeDisconnectedBuiltIn()
+            if !success {
+                // A dying guard can briefly hold the directory lock during startup.
+                // Retry a secure read, with backoff for persistently unreadable files.
+                let delay = state.record == nil ? markerRetryDelay : 2
+                reconnectRetryAt = ProcessInfo.processInfo.systemUptime + delay
+                markerRetryDelay = min(60, delay * 2)
+            }
+            if connectionTimer == nil {
+                let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.tickConnection() }
+                }
+                connectionTimer = timer
+                RunLoop.main.add(timer, forMode: .common)
+            }
+        } else {
+            connectionTimer?.invalidate()
+            connectionTimer = nil
+            trial.end()
+            disconnectTrialSeconds = nil
+            reconnectRetryAt = nil
+            markerRetryDelay = 2
+            if let i = displays.firstIndex(where: { $0.disconnected }) {
+                if let connectedBuiltIn { displays[i] = connectedBuiltIn }
+                else {
+                    // After startup recovery there may be no probe yet. Keep the
+                    // UUID available to an emergency restore queued behind enable.
+                    displays[i].name = "Pantalla integrada"
+                    displays[i].disconnected = false
+                }
+            }
+            connectedBuiltIn = nil
+        }
+    }
+
+    private func includeDisconnectedBuiltIn() {
+        guard let record = connectionRecord else { return }
+        var panel = connectedBuiltIn ?? DisplayItem(id: record.displayID, stableID: record.identity.uuidString,
+            name: "Pantalla integrada", builtIn: true, isMain: false, resolution: "", backend: .apple,
+            gammaSupported: false, settings: DisplaySettings())
+        panel.name = "Pantalla integrada · desconectada"
+        panel.disconnected = true
+        displays.removeAll { $0.id == record.displayID || $0.stableID == panel.stableID }
+        displays.insert(panel, at: 0)
+    }
+
+    private func tickConnection() {
+        guard !reconnecting, !shuttingDown else { return }
+        let seconds = trial.secondsRemaining
+        if disconnectTrialSeconds != seconds { disconnectTrialSeconds = seconds }
+        if let retry = reconnectRetryAt {
+            if ProcessInfo.processInfo.systemUptime >= retry { setBuiltInDisconnected(false) }
+            return
+        }
+        trial.reconnectIfExpired { setBuiltInDisconnected(false) }
+        guard !reconnecting, !guardCheckPending else { return }
+        guardCheckPending = true
+        session.performConnection { [weak self] connection, _ in
+            let lostGuard = connection.needsGuardRecovery
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.guardCheckPending = false
+                if lostGuard { self.setBuiltInDisconnected(false) }
+            }
+        }
     }
 }

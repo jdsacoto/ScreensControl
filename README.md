@@ -1,4 +1,4 @@
-# ScreensControl 0.7.0
+# ScreensControl 0.8.0
 
 App de barra de menú para macOS y uso personal, inspirada en las funciones de control de pantallas de Lunar. Implementación propia en SwiftUI/AppKit; el transporte DDC adapta código MIT de m1ddc con su atribución incluida. No utiliza código ni identidad visual de Lunar.
 
@@ -15,18 +15,20 @@ App de barra de menú para macOS y uso personal, inspirada en las funciones de c
 - Recuperación de emergencia tras dos ciclos completos de desconectar y reconectar un monitor externo. Restaura las pantallas y los ajustes de la app; no reinicia el Mac.
 - Recuperación opcional con **tres pulsaciones de subir brillo en dos segundos**, incluso desde otra app, con el permiso de Monitorización de entrada.
 - Switch individual **Mostrar imagen**: negro reversible, sin apagar la retroiluminación. Si es la última pantalla visible vuelve automáticamente a los 60 segundos; si queda otra visible se mantiene hasta reactivarla. Clic, Escape o el atajo global permiten recuperar.
+- Switch **Desconectar pantalla** para trabajar sólo en el externo con la tapa abierta. Solicita a macOS retirar la integrada del escritorio y permite reconectarla desde cualquiera de los dos paneles.
 - Suspensión explícita por DDC de un monitor externo. Puede requerir su botón físico para encenderlo de nuevo.
 - Panel de controles rápidos al pulsar el icono de la barra de menú: selector de pantalla, brillo, temperatura, RGB, atenuación, perfiles, sincronización, energía y controles DDC disponibles.
 - Atajos propios y restauración de los valores previos al salir normalmente.
 
-El [inventario completo y las siguientes fases](docs/FUNCIONES.md) incluye sensores, horarios, Auto BlackOut, desconexión real, XDR, Atajos y otras funciones pendientes. Esta entrega no tiene paridad completa con Lunar.
+El [inventario completo y las siguientes fases](docs/FUNCIONES.md) incluye sensores, horarios, Auto BlackOut, XDR, Atajos y otras funciones pendientes. Esta entrega no tiene paridad completa con Lunar.
 
-## Protecciones de la versión 0.7
+## Protecciones de la sesión
 
 - Brillo, RGB y atenuación muy oscuros activan una vuelta automática: a los 15 segundos se solicita recuperar un ajuste visible. Mover más veces las barras no alarga ese plazo. El aviso y **Revertir ahora** aparecen en ambos paneles; una escritura fallida conserva la protección y se reintenta. Es una estimación conservadora, no una medida de nits. La latencia del monitor puede retrasar la aplicación física.
-- El apagado intencional y **Mostrar imagen** siguen teniendo sus controles propios. Abrir la app no cambia brillo, color ni alimentación.
+- El apagado intencional y **Mostrar imagen** tienen sus controles propios. Si al arrancar queda una marca de integrada desconectada, la app intenta reconectarla automáticamente.
 - Antes de modificar valores se guarda un registro local privado de los originales por UUID de pantalla. Tras un cierre inesperado se ofrece **Recuperar imagen**; no se aplica automáticamente al iniciar. La recuperación segura devuelve color al perfil del sistema, conserva visibilidad y omite entradas de vídeo y estados previos de apagado. Los valores no recuperados quedan pendientes hasta reintentarlos o descartarlos expresamente.
 - El registro tiene formato y tamaño limitados, permisos privados, reemplazo atómico y rechazo de enlaces o archivos inseguros. No contiene texto tecleado, credenciales, nombres de monitor ni tablas gamma. Si no puede guardarse, se bloquean nuevos cambios; la recuperación de emergencia sigue disponible.
+- La desconexión requiere una marca privada con el ID y el UUID de la integrada y un guardián listo. Este proceso hijo del mismo ejecutable vigila un canal con la app. Si la app cae, el guardián solicita reconectar la integrada. Tras la reconexión normal se retira la marca y se detiene el guardián. Un intento fallido de reconexión conserva la marca para reintentar.
 - DDC se ejecuta en un hijo de la misma app, sin privilegios ni shell. Cada operación tiene un plazo de 1,5 segundos; tras un fallo del proceso se espera 5 segundos antes de reintentar. Se limitan el mensaje y los códigos VCP, y se valida la identidad del monitor. Un hijo atascado se corta y no se acumulan sustitutos mientras siga vivo.
 - La restauración al salir es asíncrona y bloquea ajustes nuevos hasta terminar. La firma activa Hardened Runtime sin excepciones. Los scripts admiten opcionalmente un certificado Developer ID y notarización con un perfil del Llavero ya configurado; la compilación personal no afirma tenerlos.
 
@@ -34,7 +36,7 @@ Las pruebas de protocolo, persistencia y procesos simulados no sustituyen las pr
 
 ## Descargar e instalar
 
-Descarga `ScreensControl-0.7.0-AppleSilicon.dmg` de la [release privada v0.7.0](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.7.0) para instalar sin compilador ni herramientas de desarrollo. Necesitas una cuenta con acceso al repositorio y un Mac con Apple Silicon (arm64). El ejecutable declara macOS 13.0 como mínimo; la validación actual se realizó en macOS 27. Este DMG no es para Intel.
+La versión 0.8.0 de esta rama se compila desde las fuentes locales. Para instalar una versión publicada, elige su DMG en las releases del repositorio privado y comprueba el número de versión del adjunto. El instalador requiere un Mac con Apple Silicon (arm64) y acceso al repositorio. El ejecutable declara macOS 13.0 como mínimo. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
 
 1. Si ya hay otra copia abierta, desactiva **Abrir al iniciar sesión** si está activo y elige **Salir y restaurar** antes de reemplazarla. Configura el inicio automático desde la copia que conservarás en Aplicaciones.
 2. Descarga y abre el DMG; arrastra **ScreensControl.app** a **Aplicaciones**.
@@ -44,15 +46,14 @@ La descarga personal tiene firma ad hoc con Hardened Runtime; no está firmada c
 
 El inicio de sesión, los permisos y los perfiles personales pertenecen a cada Mac. La [guía de instalación](docs/INSTALACION.md) explica la instalación, la apertura y la alternativa desde fuentes. Las pruebas físicas pendientes continúan aplazadas.
 
-## Compilar desde fuentes (alternativa)
+## Compilar desde fuentes
 
 Las fuentes se guardan en el [repositorio privado jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl). Para compilarlas necesitas las Command Line Tools de Apple con Swift 5.9 o posterior (`xcode-select --install`). No tiene dependencias de código de red ni requiere cuenta de desarrollador para este uso local.
 
+Desde la carpeta del proyecto que contiene la versión 0.8.0:
+
 ```sh
-git clone https://github.com/jdsacoto/ScreensControl.git
-cd ScreensControl
 bash scripts/build-app.sh
-open dist/ScreensControl.app
 ```
 
 El repositorio contiene las fuentes, los scripts y las pruebas. Los binarios de `dist/` y los archivos de compilación no se guardan en Git; el DMG se distribuye como adjunto de una release. El script de empaquetado es `scripts/package-installer.sh`.
@@ -79,9 +80,15 @@ Para obtener un diagnóstico de sólo lectura:
 dist/ScreensControl.app/Contents/MacOS/ScreensControl --diagnose
 ```
 
-No ejecuta comandos de escritura en ese modo. Los perfiles guardados en demostración están separados de los reales. La app no aplica perfiles ni cambios de brillo automáticamente al iniciar.
+El campo `builtInDisconnect` indica si se encontró el símbolo privado. El diagnóstico lo consulta sin ejecutar una desconexión. Los perfiles guardados en demostración están separados de los reales. La app no aplica perfiles ni cambios de brillo automáticamente al iniciar.
 
 ## Uso y recuperación
+
+Para trabajar sólo en el monitor externo, selecciona la integrada y activa **Desconectar pantalla**. Debe quedar al menos un externo conectado, activo y con imagen visible. El switch muestra el motivo cuando falta ese monitor, las pantallas están en reposo, quedan ajustes anteriores por recuperar o los controles están bloqueados. Antes de retirar la integrada, la app quita su capa negra y, si hay una vuelta de ajuste oscuro pendiente, recupera primero un ajuste visible.
+
+En la primera desconexión tienes **15 segundos** para pulsar **Conservar** o **Reconectar ahora**. La cuenta atrás aparece en el panel rápido y en la ventana grande, incluso si seleccionas el externo. Al vencer el plazo, la app solicita la reconexión. Una vez confirmada la desconexión, puedes repetirla sin cuenta atrás hasta salir de la app.
+
+La lista conserva **Pantalla integrada · desconectada**. Desactiva su switch para volver a usarla. Mientras tanto, los controles de brillo y color de la integrada quedan deshabilitados y la sincronización de brillo se pausa. La app también solicita reconectarla al perder el último externo, al despertar sin externo, al restaurar, en una recuperación de emergencia y al salir. Al iniciar sesión de nuevo o reiniciar, caduca la configuración solicitada con `.forSession`.
 
 Para trabajar con la laptop abierta y ambas pantallas sin iluminación, activa **Pantallas apagadas · Mac activo** en el panel superior o en la ventana principal. Espera dos segundos sin tocar teclado/ratón para que no despierten las pantallas inmediatamente. Se utiliza `pmset displaysleepnow`, sin cambiar ajustes permanentes de energía. Una aserción `PreventUserIdleSystemSleep` evita el reposo automático del sistema mientras las pantallas están dormidas. No impide el reposo manual, cerrar la tapa ni las protecciones de batería/temperatura de macOS.
 
@@ -101,6 +108,7 @@ Los sliders envían cambios continuamente mientras arrastras, sin esperar a solt
 | --- | --- |
 | Subir brillo tres veces en dos segundos | Recuperación de emergencia, con Monitorización de entrada activada |
 | Control + Opción + Comando + R | Recuperación de emergencia y brillo mínimo visible |
+| Control + Opción + Comando + D | Alternar la desconexión de la pantalla integrada |
 | Control + Opción + Comando + `−` | Bajar brillo de la pantalla bajo el cursor |
 | Control + Opción + Comando + `+` (tecla `=`) | Subir brillo de la pantalla bajo el cursor |
 | Clic o Escape en la capa negra | Reactivar esa pantalla |
@@ -111,7 +119,7 @@ Los atajos usan posiciones de teclas ANSI; pueden variar en otros teclados. Las 
 
 Activa **DDC/CI** en el menú físico del monitor. La compatibilidad depende del modelo, firmware, puerto, cable y dock. Los controles no disponibles se deshabilitan u ocultan. El transporte DDC actual es para Apple Silicon; DDC en Intel sigue pendiente. Brillo nativo y gamma pueden funcionar en Intel.
 
-El brillo Apple y el transporte DDC usan símbolos privados, cargados opcionalmente en ejecución. Una versión futura de macOS puede cambiarlos. Si faltan, la app no debe bloquearse ni dirigir comandos a otro monitor. No está preparada para distribuir en la Mac App Store.
+El brillo Apple, el transporte DDC y la desconexión de la integrada usan símbolos privados, cargados opcionalmente en ejecución. En 0.8.0 se busca `CGSConfigureDisplayEnabled` en CoreGraphics o `SLSConfigureDisplayEnabled` en SkyLight. La disponibilidad y la aceptación de una petición pueden cambiar con macOS. La app no está preparada para distribuir en la Mac App Store.
 
 La temperatura es una aproximación visual por atenuación de canales, sin calibración ICC. Igualar porcentajes de brillo no iguala luminancia ni nits. HDR y DisplayLink pueden limitar gamma. True Tone y Night Shift cambian la apariencia; otras apps que usan gamma pueden sobrescribir los ajustes. Para evaluar el color, evita controles de gamma simultáneos de otras apps.
 
@@ -125,7 +133,7 @@ Las [pruebas físicas pendientes](docs/VALIDACION.md#pruebas-pendientes-para-ret
 bash scripts/test-portable.sh
 ```
 
-Ejecuta los tests de color, normalización, persistencia de perfiles y paquetes DDC sin modificar pantallas. Con Xcode completo también se puede usar `swift test`; algunas instalaciones de Command Line Tools no incluyen XCTest.
+Ejecuta los tests de color, normalización, persistencia, paquetes DDC y desconexión de la integrada. Esta última usa pantallas y procesos simulados para comprobar la política, el plazo, el guardián y los reintentos. Queda pendiente verificar en el MacBook Pro M2 Pro el traslado de ventanas, el límite del cursor, la retroiluminación y las rutas de reconexión. Con Xcode completo también se puede usar `swift test`.
 
 La compilación y las pruebas de cálculo/protocolo no demuestran compatibilidad física. En la pantalla Retina integrada se comprobaron cambios de brillo nativo, temperatura por gamma, reposo real de pantallas, prevención de reposo del Mac y recuperación; también se verificó el control de brillo desde el panel rápido. El arrastre automatizado fue demasiado breve para medir una frecuencia sostenida. Los monitores DDC externos y la doble reconexión física de un monitor externo siguen pendientes de prueba. Detalle y límites: [VALIDACION.md](docs/VALIDACION.md).
 

@@ -13,7 +13,7 @@ import Carbon
     private var eventHandler: EventHandlerRef?
     private var didRegisterHotKeys = false
     private var displayObserver: NSObjectProtocol?
-    private var wakeObserver: NSObjectProtocol?
+    private var wakeObservers: [NSObjectProtocol] = []
     private var topologyTimer: Timer?
     private let brightnessRecovery = BrightnessRecoveryKeyMonitor()
     private var terminationInProgress = false
@@ -46,8 +46,10 @@ import Carbon
                 RunLoop.main.add(timer, forMode: .common)
             }
         }
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.store.refresh() }
+        wakeObservers = [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification].map { name in
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.store.handleWake() }
+            }
         }
     }
 
@@ -63,7 +65,7 @@ import Carbon
         brightnessRecovery.stop()
         topologyTimer?.invalidate()
         if let displayObserver { NotificationCenter.default.removeObserver(displayObserver) }
-        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        for observer in wakeObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         for hotKey in hotKeys { UnregisterEventHotKey(hotKey) }
         if let eventHandler { RemoveEventHandler(eventHandler) }
     }
@@ -168,12 +170,13 @@ import Carbon
                 case 1: AppDelegate.shared?.store.emergencyRecoverDisplays()
                 case 2: AppDelegate.shared?.store.adjustSelectedBrightness(-0.05)
                 case 3: AppDelegate.shared?.store.adjustSelectedBrightness(0.05)
+                case 4: AppDelegate.shared?.store.toggleBuiltInDisconnect()
                 default: break
                 }
             }
             return noErr
         }, 1, &spec, nil, &eventHandler)
-        for (id, key) in [(UInt32(1), kVK_ANSI_R), (2, kVK_ANSI_Minus), (3, kVK_ANSI_Equal)] {
+        for (id, key) in [(UInt32(1), kVK_ANSI_R), (2, kVK_ANSI_Minus), (3, kVK_ANSI_Equal), (4, kVK_ANSI_D)] {
             var ref: EventHotKeyRef?
             let result = RegisterEventHotKey(UInt32(key), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x5343524E, id: id), GetApplicationEventTarget(), 0, &ref)
             if result == noErr, let ref { hotKeys.append(ref) }

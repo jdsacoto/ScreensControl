@@ -8,6 +8,7 @@ final class RecoveryJournalFile {
     let url: URL
     private let leaf: String
     private let directoryComponents: [String]
+    private let maximumBytes: Int
     private let discardedLeaf = "recovery-discarded-v1.json"
     private let temporaryLeaf = ".recovery-write-v1.tmp"
 
@@ -23,7 +24,8 @@ final class RecoveryJournalFile {
             .appendingPathComponent("recovery-v1.json", isDirectory: false)
     }
 
-    init(url: URL) throws {
+    init(url: URL, maximumBytes: Int = RecoveryJournalDocument.maximumBytes) throws {
+        self.maximumBytes = maximumBytes
         let path = url.path
         guard url.isFileURL, (url.host ?? "").isEmpty, url.user == nil, url.password == nil,
               url.port == nil, url.query == nil, url.fragment == nil,
@@ -39,22 +41,34 @@ final class RecoveryJournalFile {
     }
 
     func load() throws -> RecoveryJournalDocument? {
+        try loadData().map(RecoveryJournalDocument.decode)
+    }
+
+    func loadData() throws -> Data? {
         guard let directory = try openDirectory(create: false) else { return nil }
         defer { close(directory) }
         try lock(directory, exclusive: false)
         defer { _ = flock(directory, LOCK_UN) }
-        return try load(in: directory)
+        return try loadData(in: directory)
     }
 
     func save(_ document: RecoveryJournalDocument) throws {
-        let data = try document.encoded()
+        try saveData(document.encoded(), checking: { data in
+            if let data, try RecoveryJournalDocument.decode(data).sessionID != document.sessionID {
+                throw RecoveryJournalError.differentSession
+            }
+        })
+    }
+
+    /// The optional operation runs only after the record is durable and while
+    /// the directory is still locked. A failed operation rolls back the record.
+    func saveData(_ data: Data, checking: (Data?) throws -> Void, afterCommit: () throws -> Void = {}) throws {
+        guard data.count <= maximumBytes else { throw RecoveryJournalError.invalidDocument }
         guard let directory = try openDirectory(create: true) else { throw RecoveryJournalError.ioFailure }
         defer { close(directory) }
         try lock(directory, exclusive: true)
         defer { _ = flock(directory, LOCK_UN) }
-        if let existing = try load(in: directory), existing.sessionID != document.sessionID {
-            throw RecoveryJournalError.differentSession
-        }
+        try checking(loadData(in: directory))
         // A crash before rename cannot have reached a monitor mutation. Reuse
         // one strictly validated staging name rather than accumulating orphans.
         try removeUncommittedTemporary(in: directory)
@@ -80,16 +94,30 @@ final class RecoveryJournalFile {
               renameat(directory, temporary, directory, leaf) == 0 else { throw RecoveryJournalError.ioFailure }
         renamed = true
         guard fsync(directory) == 0 else { throw RecoveryJournalError.ioFailure }
+        do {
+            try afterCommit()
+        } catch {
+            guard unlinkat(directory, leaf, 0) == 0, fsync(directory) == 0 else { throw RecoveryJournalError.ioFailure }
+            throw error
+        }
     }
 
     func remove(sessionID: UUID) throws {
-        guard let directory = try openDirectory(create: false) else { return }
+        try removeData { data in
+            guard try RecoveryJournalDocument.decode(data).sessionID == sessionID else {
+                throw RecoveryJournalError.differentSession
+            }
+        }
+    }
+
+    func removeData(ifMissing: () throws -> Void = {}, checking: (Data) throws -> Void) throws {
+        guard let directory = try openDirectory(create: false) else { return try ifMissing() }
         defer { close(directory) }
         try lock(directory, exclusive: true)
         defer { _ = flock(directory, LOCK_UN) }
         try removeUncommittedTemporary(in: directory)
-        guard let existing = try load(in: directory) else { return }
-        guard existing.sessionID == sessionID else { throw RecoveryJournalError.differentSession }
+        guard let existing = try loadData(in: directory) else { return try ifMissing() }
+        try checking(existing)
         guard unlinkat(directory, leaf, 0) == 0, fsync(directory) == 0 else { throw RecoveryJournalError.ioFailure }
     }
 
@@ -110,7 +138,7 @@ final class RecoveryJournalFile {
         var source = stat()
         guard fstat(descriptor, &source) == 0 else { throw RecoveryJournalError.unsafeFile }
         guard isOwnedRegularFile(source), source.st_size >= 0,
-              source.st_size <= RecoveryJournalDocument.maximumBytes else { throw RecoveryJournalError.unsafeFile }
+              source.st_size <= maximumBytes else { throw RecoveryJournalError.unsafeFile }
         // Narrow access only during this explicit discard, never while reading.
         guard fchmod(descriptor, mode_t(0o600)) == 0 else { throw RecoveryJournalError.unsafeFile }
         var checked = stat()
@@ -154,7 +182,7 @@ final class RecoveryJournalFile {
         }
     }
 
-    private func load(in directory: Int32) throws -> RecoveryJournalDocument? {
+    private func loadData(in directory: Int32) throws -> Data? {
         let descriptor = openat(directory, leaf, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard descriptor >= 0 else {
             if errno == ENOENT { return nil }
@@ -163,7 +191,7 @@ final class RecoveryJournalFile {
         defer { close(descriptor) }
         var info = stat()
         guard fstat(descriptor, &info) == 0, isSafeFile(info) else { throw RecoveryJournalError.unsafeFile }
-        var bytes = [UInt8](repeating: 0, count: RecoveryJournalDocument.maximumBytes + 1)
+        var bytes = [UInt8](repeating: 0, count: maximumBytes + 1)
         var offset = 0
         while offset < bytes.count {
             let count = bytes.withUnsafeMutableBytes { buffer in
@@ -174,8 +202,8 @@ final class RecoveryJournalFile {
             if count == 0 { break }
             offset += count
         }
-        guard offset <= RecoveryJournalDocument.maximumBytes else { throw RecoveryJournalError.invalidDocument }
-        return try RecoveryJournalDocument.decode(Data(bytes.prefix(offset)))
+        guard offset <= maximumBytes else { throw RecoveryJournalError.invalidDocument }
+        return Data(bytes.prefix(offset))
     }
 
     /// Directory locking covers the ownership check and atomic replacement as
@@ -201,6 +229,6 @@ final class RecoveryJournalFile {
 
     private func isSafeFile(_ info: stat) -> Bool {
         isOwnedRegularFile(info) && info.st_mode & mode_t(0o777) == mode_t(0o600) &&
-            info.st_size >= 0 && info.st_size <= RecoveryJournalDocument.maximumBytes
+            info.st_size >= 0 && info.st_size <= maximumBytes
     }
 }

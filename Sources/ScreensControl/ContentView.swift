@@ -26,15 +26,21 @@ struct ContentView: View {
                         VStack(alignment: .leading, spacing: 20) {
                             if store.demo { demoBanner }
                             displayHero(display)
-                            brightnessCard(display)
-                            colorCard(display)
-                            if display.contrast != nil || display.volume != nil || display.input != nil { hardwareCard(display) }
-                            presetsCard
-                            powerCard(display)
+                            if display.builtIn {
+                                BuiltInDisconnectControl(display: display)
+                                    .padding(20).background(card, in: RoundedRectangle(cornerRadius: 14))
+                            }
+                            Group {
+                                brightnessCard(display)
+                                colorCard(display)
+                                if display.contrast != nil || display.volume != nil || display.input != nil { hardwareCard(display) }
+                                presetsCard
+                                powerCard(display)
+                            }.disabled(store.loading || store.controlsBlocked || display.disconnected)
                             if let error = store.error { errorBanner(error) }
                         }
                         .padding(28)
-                    }.disabled(store.loading || store.controlsBlocked)
+                    }
                 } else {
                     emptyState
                 }
@@ -81,10 +87,12 @@ struct ContentView: View {
                         Image(systemName: display.builtIn ? "laptopcomputer" : "display").font(.system(size: 19)).frame(width: 25)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(display.name).font(.system(size: 12, weight: .medium)).lineLimit(2)
-                            Text(display.builtIn ? "Integrada" : display.backend.rawValue).font(.system(size: 10)).foregroundStyle(muted)
+                            if !display.disconnected {
+                                Text(display.builtIn ? "Integrada" : display.backend.rawValue).font(.system(size: 10)).foregroundStyle(muted)
+                            }
                         }
                         Spacer(minLength: 0)
-                        Circle().fill(display.suspended || display.blackedOut ? Color.gray : accent).frame(width: 5, height: 5)
+                        Circle().fill(display.disconnected || display.suspended || display.blackedOut ? Color.gray : accent).frame(width: 5, height: 5)
                     }
                     .foregroundStyle(store.selectedID == display.id ? Color.white : Color.white.opacity(0.58))
                     .padding(.horizontal, 13).padding(.vertical, 14)
@@ -100,11 +108,12 @@ struct ContentView: View {
                 Divider().overlay(.white.opacity(0.04))
                 HStack { Image(systemName: "link"); Text("Sincronizar brillo"); Spacer(); Toggle("Sincronizar brillo", isOn: $store.syncEnabled).labelsHidden().toggleStyle(.switch).controlSize(.mini).disabled(!store.hasSyncSource) }
                     .font(.system(size: 11))
-                Text(store.hasSyncSource ? "Los monitores siguen el brillo de la pantalla del MacBook." : "Necesita una pantalla integrada con brillo nativo.")
+                Text(store.displays.contains(where: \.disconnected) ? "La sincronización está en pausa mientras la integrada está desconectada." :
+                     (store.hasSyncSource ? "Los monitores siguen el brillo de la pantalla del MacBook." : "Necesita una pantalla integrada con brillo nativo."))
                     .font(.system(size: 10)).foregroundStyle(muted).lineSpacing(3)
                 Divider().overlay(.white.opacity(0.04))
                 Button { ui.showInfo = true } label: { Label("Compatibilidad y atajos", systemImage: "info.circle").font(.system(size: 11)) }.buttonStyle(.plain).foregroundStyle(muted)
-                HStack { Text("v0.7 · PERSONAL").tracking(1.4); Spacer(); Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5); Text("Local") }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
+                HStack { Text("v0.8.0 · PERSONAL").tracking(1.4); Spacer(); Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5); Text("Local") }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
             }.padding(20).background(Color.black.opacity(0.12))
         }.background(Color.black.opacity(0.14))
     }
@@ -224,12 +233,14 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(display.builtIn ? "TU PANTALLA INTEGRADA" : "TU MONITOR EXTERNO").font(.system(size: 9, weight: .medium)).tracking(2).foregroundStyle(accent)
                 Text(display.name).font(.system(size: 25, weight: .medium)).lineLimit(2)
-                HStack(spacing: 9) {
-                    Text(display.resolution)
-                    Text("·")
-                    Text(display.backend.rawValue)
-                    if display.isMain { Text("·"); Text("Principal") }
-                }.font(.system(size: 11)).foregroundStyle(muted)
+                if !display.disconnected {
+                    HStack(spacing: 9) {
+                        Text(display.resolution)
+                        Text("·")
+                        Text(display.backend.rawValue)
+                        if display.isMain { Text("·"); Text("Principal") }
+                    }.font(.system(size: 11)).foregroundStyle(muted)
+                }
             }
             Spacer(minLength: 0)
         }.padding(.vertical, 5)
@@ -365,15 +376,17 @@ struct ContentView: View {
                     Text(display.suspended ? "Monitor suspendido" : "Contenido de esta pantalla").font(.system(size: 12, weight: .medium))
                     Text("Modo negro: sólo oculta el contenido, no apaga la iluminación.")
                         .font(.system(size: 9)).foregroundStyle(muted)
-                    Text(display.suspended ? "Usa el botón físico y vuelve a detectar." :
-                         (display.blackoutHasTimeout || (store.visibleCount <= 1 && !display.blackedOut) ? "Se reactivará en 60 s; clic o Escape para volver." : "Se mantiene hasta reactivarla; clic, Escape o ⌃⌥⌘R para volver."))
-                        .font(.system(size: 9)).foregroundStyle(muted)
+                    if !display.disconnected {
+                        Text(display.suspended ? "Usa el botón físico y vuelve a detectar." :
+                             (display.blackoutHasTimeout || (store.visibleCount <= 1 && !display.blackedOut) ? "Se reactivará en 60 s; clic o Escape para volver." : "Se mantiene hasta reactivarla; clic, Escape o ⌃⌥⌘R para volver."))
+                            .font(.system(size: 9)).foregroundStyle(muted)
+                    }
                 }
                 Spacer(minLength: 12)
                 Toggle("Mostrar imagen", isOn: Binding(
                     get: {
                         guard let current = store.displays.first(where: { $0.id == display.id && $0.stableID == display.stableID }) else { return false }
-                        return !current.blackedOut && !current.suspended
+                        return !current.blackedOut && !current.suspended && !current.disconnected
                     },
                     set: { enabled in
                         guard store.displays.contains(where: { $0.id == display.id && $0.stableID == display.stableID }) else { return }
@@ -434,6 +447,7 @@ struct ContentView: View {
             Text("Brillo nativo Apple y DDC usan interfaces privadas del sistema. Si no están disponibles, la app ofrece atenuación gamma cuando macOS la permite.").font(.system(size: 12)).foregroundStyle(muted).lineSpacing(5)
             VStack(alignment: .leading, spacing: 11) {
                 Label("⌃⌥⌘ R  ·  restaurar todas las pantallas", systemImage: "arrow.uturn.backward")
+                Label("⌃⌥⌘ D  ·  desconectar o reconectar la integrada", systemImage: "laptopcomputer")
                 Label("⌃⌥⌘ + / −  ·  brillo bajo el cursor", systemImage: "sun.max")
                 Label("Pantalla negra: clic o Escape para recuperar", systemImage: "cursorarrow.click")
             }.font(.system(size: 12))

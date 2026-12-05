@@ -33,6 +33,7 @@ public final class DisplayHardware {
     private let ddc = DDCController()
     private let gamma = GammaController()
     private let recovery: RecoveryJournalManager
+    private let connection: DisplayConnectionController?
     private var identities: [UInt32: String] = [:]
     private var brightnessMaximums: [UInt32: UInt16] = [:]
     private var originalBrightness: [UInt32: (BrightnessBackend, Double)] = [:]
@@ -40,7 +41,8 @@ public final class DisplayHardware {
     private var originalVCPMaximums: [UInt32: [UInt8: UInt16]] = [:]
     private var suspended: Set<UInt32> = []
 
-    public init(persistenceEnabled: Bool = true) {
+    public init(persistenceEnabled: Bool = true, connection: DisplayConnectionController? = nil) {
+        self.connection = connection
         recovery = RecoveryJournalManager(enabled: persistenceEnabled)
     }
 
@@ -128,6 +130,7 @@ public final class DisplayHardware {
     }
 
     public func restore(_ id: UInt32) -> Bool {
+        guard !isDisconnected(id, identity: identities[id]) else { return false }
         let hasHardwareSnapshot = originalBrightness[id] != nil || originalVCP[id] != nil || suspended.contains(id)
         if hasHardwareSnapshot && !validateIdentity(id) { return false }
         let identity = identities[id] ?? DisplayIdentity.current(id)
@@ -377,7 +380,7 @@ public final class DisplayHardware {
         var count: UInt32 = 0
         guard CGGetOnlineDisplayList(UInt32(ids.count), &ids, &count) == .success else { return [:] }
         let discovered = ids.prefix(min(Int(count), ids.count)).compactMap { id -> (UInt32, String)? in
-            guard let identity = DisplayIdentity.current(id) else { return nil }
+            guard let identity = DisplayIdentity.current(id), !isDisconnected(id, identity: identity) else { return nil }
             return (id, identity)
         }
         return Self.uniqueRecoveryRoutes(discovered)
@@ -436,9 +439,16 @@ public final class DisplayHardware {
         }
     }
 
+    // A successful disable can precede the change in CoreGraphics enumeration.
+    // The marker also gates queued slider, sync and recovery operations.
+    private func isDisconnected(_ id: UInt32, identity: String?) -> Bool {
+        guard let record = connection?.record else { return false }
+        return id == record.displayID || identity == record.identity.uuidString
+    }
+
     /// Read-only probing may adopt a new panel, after discarding old snapshots.
     private func adoptCurrentIdentity(_ id: UInt32) -> Bool {
-        guard let current = DisplayIdentity.current(id) else { return false }
+        guard let current = DisplayIdentity.current(id), !isDisconnected(id, identity: current) else { return false }
         if let previous = identities[id], previous != current { discardSnapshots(id) }
         identities[id] = current
         return true
@@ -448,6 +458,7 @@ public final class DisplayHardware {
     /// fresh action can adopt the replacement; an offline snapshot is retained.
     private func validateIdentity(_ id: UInt32) -> Bool {
         let current = DisplayIdentity.current(id)
+        guard !isDisconnected(id, identity: current) else { return false }
         guard let expected = identities[id] else {
             guard let current else { return false }
             identities[id] = current

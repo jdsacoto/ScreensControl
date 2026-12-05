@@ -8,6 +8,22 @@ struct SafetyNoticesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let seconds = store.disconnectTrialSeconds {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Pantalla integrada desconectada", systemImage: "laptopcomputer")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(seconds > 0 ? "Se reconectará en \(seconds) s. Puedes conservar la desconexión para esta sesión."
+                                     : "La reconexión automática está pendiente.")
+                        .font(.system(size: 11)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 14) {
+                        Button("Conservar") { store.confirmBuiltInDisconnect() }
+                            .disabled(seconds == 0 || store.shuttingDown)
+                        Button("Reconectar ahora") { store.setBuiltInDisconnected(false) }
+                            .disabled(store.shuttingDown)
+                    }.font(.system(size: 11))
+                }
+                .padding(12).background(amber.opacity(0.1), in: RoundedRectangle(cornerRadius: 9))
+            }
             if store.pendingRecovery != nil {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Recuperación pendiente", systemImage: "arrow.uturn.backward.circle")
@@ -43,5 +59,29 @@ struct SafetyNoticesView: View {
         } message: {
             Text("Se olvidarán los valores anteriores guardados. Las pantallas conservarán sus ajustes actuales. Esta acción no cambia la entrada de vídeo ni apaga monitores.")
         }
+    }
+}
+
+struct BuiltInDisconnectControl: View {
+    @EnvironmentObject var store: DisplayStore
+    let display: DisplayItem
+
+    var body: some View {
+        let reason = store.builtInDisconnectBlockedReason
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Desconectar pantalla", isOn: Binding(
+                get: { display.disconnected },
+                set: { store.setBuiltInDisconnected($0) }
+            ))
+            .toggleStyle(.switch).controlSize(.small).font(.system(size: 12, weight: .medium))
+            .disabled(reason != nil)
+            Text("macOS deja de usar esta pantalla; las ventanas pasan al monitor externo")
+                .font(.system(size: 10)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let reason {
+                Text(reason).font(.system(size: 10)).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

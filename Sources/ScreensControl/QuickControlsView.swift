@@ -24,17 +24,20 @@ struct QuickControlsView: View {
                         Label("Demostración · sin cambios en tus pantallas", systemImage: "play.rectangle")
                             .font(.system(size: 10)).foregroundStyle(amber)
                     }
-                    globalPower
+                    globalPower.disabled(store.loading || store.controlsBlocked)
                     if let display = store.selected {
                         displaySelector(display)
-                        power(display)
-                        brightness(display)
-                        color(display)
-                        if display.contrast != nil || display.volume != nil { hardware(display) }
-                        profiles(display)
-                        synchronization
+                        if display.builtIn { BuiltInDisconnectControl(display: display).quickCard() }
+                        Group {
+                            power(display)
+                            brightness(display)
+                            color(display)
+                            if display.contrast != nil || display.volume != nil { hardware(display) }
+                            profiles(display)
+                        }.disabled(store.loading || store.controlsBlocked || display.disconnected)
+                        synchronization.disabled(store.loading || store.controlsBlocked)
                     } else {
-                        emptyState
+                        emptyState.disabled(store.loading || store.controlsBlocked)
                     }
                     if let error = store.error {
                         HStack(alignment: .top, spacing: 8) {
@@ -47,7 +50,6 @@ struct QuickControlsView: View {
                     }
                 }
                 .padding(18)
-                .disabled(store.loading || store.controlsBlocked)
             }
             footer
         }
@@ -107,13 +109,15 @@ struct QuickControlsView: View {
                 .pickerStyle(.menu).labelsHidden().accessibilityLabel("Pantalla que quieres controlar")
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 6) {
-                Text(display.backend.rawValue)
-                Text("·")
-                Text(display.resolution)
-                if display.suspended { Text("· Suspendido").foregroundStyle(amber) }
-                else if display.blackedOut { Text("· Pantalla negra").foregroundStyle(amber) }
-            }.font(.system(size: 9)).foregroundStyle(secondary)
+            if !display.disconnected {
+                HStack(spacing: 6) {
+                    Text(display.backend.rawValue)
+                    Text("·")
+                    Text(display.resolution)
+                    if display.suspended { Text("· Suspendido").foregroundStyle(amber) }
+                    else if display.blackedOut { Text("· Pantalla negra").foregroundStyle(amber) }
+                }.font(.system(size: 9)).foregroundStyle(secondary)
+            }
         }
     }
 
@@ -278,7 +282,8 @@ struct QuickControlsView: View {
                 Label("Sincronizar brillo", systemImage: "link").font(.system(size: 11))
             }
             .toggleStyle(.switch).controlSize(.small).disabled(!store.hasSyncSource)
-            Text(store.hasSyncSource ? "Los externos siguen el porcentaje del MacBook." : "Necesita una pantalla integrada con brillo nativo.")
+            Text(store.displays.contains(where: \.disconnected) ? "La sincronización está en pausa mientras la integrada está desconectada." :
+                 (store.hasSyncSource ? "Los externos siguen el porcentaje del MacBook." : "Necesita una pantalla integrada con brillo nativo."))
                 .font(.system(size: 9)).foregroundStyle(secondary)
         }.quickCard()
     }
@@ -289,7 +294,7 @@ struct QuickControlsView: View {
                 get: {
                     guard isCurrent(display) else { return false }
                     let currentDisplay = current(display)
-                    return !currentDisplay.blackedOut && !currentDisplay.suspended
+                    return !currentDisplay.blackedOut && !currentDisplay.suspended && !currentDisplay.disconnected
                 },
                 set: { enabled in
                     guard isCurrent(display) else { return }
@@ -301,9 +306,11 @@ struct QuickControlsView: View {
             .accessibilityLabel("Mostrar imagen en \(display.name)")
             Text("Modo negro: sólo oculta el contenido, no apaga la iluminación.")
                 .font(.system(size: 9)).foregroundStyle(secondary)
-            Text(display.suspended ? "Enciende el monitor con su botón físico y vuelve a detectar." :
-                 (display.blackoutHasTimeout || (store.visibleCount <= 1 && !display.blackedOut) ? "Se reactivará en 60 s; clic o Escape para volver." : "Se mantiene hasta reactivarla; clic, Escape o ⌃⌥⌘R para volver."))
-                .font(.system(size: 9)).foregroundStyle(secondary)
+            if !display.disconnected {
+                Text(display.suspended ? "Enciende el monitor con su botón físico y vuelve a detectar." :
+                     (display.blackoutHasTimeout || (store.visibleCount <= 1 && !display.blackedOut) ? "Se reactivará en 60 s; clic o Escape para volver." : "Se mantiene hasta reactivarla; clic, Escape o ⌃⌥⌘R para volver."))
+                    .font(.system(size: 9)).foregroundStyle(secondary)
+            }
             if display.powerSupported && !display.builtIn {
                 Divider().overlay(Color.white.opacity(0.035))
                 HStack {

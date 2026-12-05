@@ -13,7 +13,9 @@ struct ScreensControlApp: App {
             CommandGroup(replacing: .appSettings) { }
             CommandGroup(after: .appInfo) {
                 Button("Abrir ScreensControl") { appDelegate.openWindow() }
-                Button("Restaurar todas las pantallas") { appDelegate.store.restore() }.keyboardShortcut("r", modifiers: [.control, .option, .command])
+                Button("Recuperar imagen de emergencia") { appDelegate.store.emergencyRecoverDisplays() }.keyboardShortcut("r", modifiers: [.control, .option, .command])
+                Button("Alternar desconexión de la pantalla integrada") { appDelegate.store.toggleBuiltInDisconnect() }
+                    .keyboardShortcut("d", modifiers: [.control, .option, .command])
                 Button("Abrir demostración sin hardware") { AppDelegate.openDemo() }
                 Button("Mostrar controles rápidos") { appDelegate.toggleQuickControls() }
             }
@@ -21,9 +23,13 @@ struct ScreensControlApp: App {
     }
 }
 
-if CommandLine.arguments.contains("--ddc-worker") {
+let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.contains("--display-guard") {
+    exit(DisplayGuard.runStandardIO(arguments: arguments))
+} else if arguments.contains("--ddc-worker") {
+    guard arguments == ["--ddc-worker"] else { exit(64) }
     exit(DDCWorker.runStandardIO())
-} else if CommandLine.arguments.contains("--diagnose") {
+} else if arguments.contains("--diagnose") {
     // Read-only: never apply gamma, brightness or DDC writes in diagnostics.
     let hardware = DisplayHardware()
     // Avoid NSScreen here: registering an AppKit GUI process can abort when a
@@ -44,7 +50,8 @@ if CommandLine.arguments.contains("--ddc-worker") {
                 "gamma": probe.gamma, "contrast": probe.contrast != nil,
                 "volume": probe.volume != nil, "input": probe.input != nil, "power": probe.power != nil]
     }
-    let report: [String: Any] = ["app": "ScreensControl", "version": "0.7.0", "readOnly": true,
+    let report: [String: Any] = ["app": "ScreensControl", "version": "0.8.0", "readOnly": true,
+                                "builtInDisconnect": CoreGraphicsConnectionBackend().isAvailable,
                                 "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "displayEnumeration": enumeration.rawValue, "displays": screens]
     if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]), let text = String(data: data, encoding: .utf8) { print(text) }
 } else {

@@ -1,4 +1,4 @@
-# ScreensControl 0.7.0: inventario y plan de funciones
+# ScreensControl 0.8.0: inventario y plan de funciones
 
 Referencia funcional revisada el 21 de octubre de 2026. Proyecto propio para uso personal, con interfaz y código independientes. V1 identifica funciones presentes en el código de esta entrega; su compatibilidad física depende del equipo y debe verificarse por monitor. V2 y V3 son objetivos pendientes. No implica compatibilidad universal ni paridad con Lunar.
 
@@ -11,7 +11,7 @@ Referencia funcional revisada el 21 de octubre de 2026. Proyecto propio para uso
 | Atenuación por software | Los valores de color enviados a la pantalla | Gamma disponible; no equivale a reducir la retroiluminación |
 | Temperatura y ganancias RGB | El balance de los canales de color | Ajuste visual por software; no es calibración colorimétrica |
 | Pantalla negra | Oculta el contenido mediante una capa o gamma | La pantalla puede seguir conectada y consumiendo energía |
-| Desconexión lógica | Retira la pantalla del escritorio de macOS | Técnica distinta, con API privada y límites por sistema/chip |
+| Desconexión de la integrada | Solicita a macOS retirar la integrada del escritorio durante la sesión | API privada disponible y un monitor externo activo con imagen visible |
 | Apagado DDC | Pide al monitor cambiar su estado de alimentación | El firmware debe aceptar el comando; despertar por software puede fallar |
 
 ## Inventario de referencia
@@ -59,6 +59,7 @@ ScreensControl inicia como app de barra, sin ventana ni icono en el Dock. El ico
 | Recuperación | Dos ciclos completos de desconectar/reconectar monitor externo | V1 | Observar monitores sin identificar el cable, ignorar duplicados y renumeraciones; despertar/restaurar tras el segundo ciclo; prueba física pendiente |
 | Recuperación | Tres pulsaciones de subir brillo en dos segundos | V1 | Observador pasivo, permiso explícito de entrada, contar DOWN/UP distintos e ignorar autorepeat; informar si falta autorización |
 | Energía | Switch Mostrar imagen por monitor | V1 | Negro reversible por clic/Escape/atajo; última visible recupera en 60 segundos, otras pueden permanecer ocultas; no apaga retroiluminación |
+| Energía | Desconexión real de la integrada y reconexión automática | V1 | Implementada en código con API privada de CoreGraphics/SkyLight y configuración de sesión. Política, plazo de 15 s, marca privada y guardián comprobados con simulación. Desconexión, retroiluminación y rescate físicos pendientes. |
 | Perfiles | Guardar/aplicar presets locales a la pantalla seleccionada | V1 | Valores de brillo/color; sin guardar el modo negro ni aplicar automáticamente por conexión |
 | Sincronización | Copiar el porcentaje de brillo de la integrada a los externos | V1 | Activación voluntaria; sin curvas perceptuales ni equivalencia en nits |
 | Recuperación | Restaurar color y salir del modo negro | V1 | Botón/atajo de emergencia y limpieza al salir normalmente |
@@ -67,7 +68,6 @@ ScreensControl inicia como app de barra, sin ventana ni icono en el Dock. El ico
 | Teclado | Atajos propios de brillo y recuperación | V1 | No sustituye todavía las teclas multimedia del sistema |
 | DDC | Silencio dedicado y detección avanzada de capacidades | V2 | Verificar códigos/valores por monitor |
 | Teclado | Teclas multimedia y atajos configurables | V2 | Pedir permisos sólo al habilitar la función que los necesita |
-| Energía | Desconexión real de la integrada y reconexión automática | V2 experimental | Probar API privada por versión de macOS y conservar una vía de recuperación |
 | Energía | Auto BlackOut al conectar monitor | V2 experimental | Recuperación al retirar el externo y tras suspensión/despertar |
 | Automatización | Horarios locales y transiciones de brillo/color | V2 | Reanudar correctamente tras despertar y permitir anularlos manualmente |
 | Automatización | CLI de control y acciones de Atajos | V2 | Selector de pantalla estable y errores verificables; `--diagnose` y `--demo` ya están en V1 |
@@ -85,7 +85,7 @@ ScreensControl inicia como app de barra, sin ventana ni icono en el Dock. El ico
 - Cargar funciones privadas dinámicamente y comprobar disponibilidad en ejecución. Una actualización de macOS puede cambiarlas. Usarlas en una app personal no las convierte en API pública ni garantiza distribución por App Store.
 - Serializar y limitar comandos DDC, especialmente al arrastrar sliders, despertar o reconectar pantallas. Volver a descubrir servicios después de cambios de conexión.
 - Capturar las tablas gamma iniciales antes de modificarlas. Restaurarlas por pantalla al salir normalmente; no sobrescribir perfiles de color del sistema. No pelear continuamente contra otra app que gestione gamma.
-- Mantener las funciones automáticas desactivadas inicialmente. Abrir la app no debe cambiar brillo, color ni alimentación.
+- Mantener las funciones automáticas desactivadas inicialmente. Una marca pendiente de integrada desconectada requiere intentar su reconexión en el siguiente arranque. La recuperación del color sigue requiriendo una acción del usuario.
 - Mantener la sesión y la detección independientes de la ventana grande. El inicio de sesión usa `SMAppService.mainApp`, sin instalar LaunchAgents ni requerir privilegios de administrador. Se ejecuta dentro de la sesión de usuario, no antes de iniciarla.
 - Conservar el bundle en su ubicación tras activar el inicio de sesión. Para moverlo o borrarlo, desactivar antes el registro; después de moverlo, abrirlo desde su nueva ubicación y volver a configurarlo.
 - Al reemplazar la app por una nueva compilación con firma ad hoc, puede ser necesario revalidar Monitorización de entrada. El estado del permiso debe comprobarse en esa compilación antes de confiar en la recuperación por teclado.

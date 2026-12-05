@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Uses the same test methods as swift test, without requiring XCTest or Xcode.
-# Only pure settings/math and DDC packet methods are called: no monitor I/O.
+# Policies, private temporary files and dummy workers exercise recovery without monitor I/O.
 project_dir="$(cd "$(dirname "$0")/.." && pwd)"
 test_work="$(mktemp -d "${TMPDIR:-/tmp}/screenscontrol-tests.XXXXXX")"
 trap 'rm -rf "$test_work"' EXIT

@@ -15,8 +15,10 @@ if [ "$signing_identity" != - ] && [[ "$signing_identity" != "Developer ID Appli
 fi
 
 # Only this local package is compiled; it has no network dependencies.
-swift build -c release --disable-sandbox --build-system native --cache-path "$project_dir/.build/package-cache"
-binary_dir="$(swift build -c release --show-bin-path --disable-sandbox --build-system native --cache-path "$project_dir/.build/package-cache")"
+package_options=(--disable-sandbox --build-system native --cache-path "$project_dir/.build/package-cache"
+    --config-path "$project_dir/.build/config" --security-path "$project_dir/.build/security")
+swift build -c release "${package_options[@]}"
+binary_dir="$(swift build -c release --show-bin-path "${package_options[@]}")"
 mkdir -p "$project_dir/dist"
 stage_dir="$(mktemp -d "$project_dir/.build/app-package.XXXXXX")"
 app_dir="$stage_dir/ScreensControl.app"
@@ -32,8 +34,8 @@ cat > "$app_dir/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>ScreensControl</string>
 <key>CFBundleDisplayName</key><string>ScreensControl</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.7.0</string>
-<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleShortVersionString</key><string>0.8.0</string>
+<key>CFBundleVersion</key><string>9</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
