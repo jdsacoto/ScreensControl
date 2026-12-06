@@ -46,6 +46,7 @@ struct DisplayItem: Identifiable, Sendable {
     @Published private(set) var safetyRecoveryInProgress = false
     var onEnableBrightnessRecovery: (() -> Void)?
     @Published var presets: [DisplayPreset] = BuiltInPresets.all
+    @Published private var presetSelection = PresetSelection()
     let demo: Bool
     private let session: HardwareSession
     private var pending: [String: Timer] = [:]
@@ -70,7 +71,7 @@ struct DisplayItem: Identifiable, Sendable {
     private var started = false
     private let defaults: UserDefaults
     var blackout = BlackoutController()
-    private let displaySleep = DisplaySleepController()
+    private let displaySleep: DisplaySleepController
     private var sleepRequestID = UUID()
     private var externalDisplayRecovery = ExternalDisplayRecoverySequence()
     private var recoveryExpiry: Timer?
@@ -90,7 +91,7 @@ struct DisplayItem: Identifiable, Sendable {
     @Published private var connectionRecord: BuiltInDisconnectRecord?
     @Published private var markerReadError: String?
     @Published private(set) var disconnectTrialSeconds: Int?
-    private var trial = BuiltInDisconnectTrial()
+    private var trial: BuiltInDisconnectTrial
     private var connectionTimer: Timer?
     private var guardCheckPending = false
     private var reconnectRetryAt: TimeInterval?
@@ -111,8 +112,10 @@ struct DisplayItem: Identifiable, Sendable {
         externalMonitorNames.isEmpty ? "Ningún monitor externo conectado" : externalMonitorNames.joined(separator: "\n")
     }
 
-    init(demo: Bool) {
+    init(demo: Bool, trial: BuiltInDisconnectTrial = BuiltInDisconnectTrial()) {
         self.demo = demo
+        self.trial = trial
+        displaySleep = DisplaySleepController(observeSystemSleep: !demo)
         session = HardwareSession(persistenceEnabled: !demo)
         checkingRecovery = !demo
         defaults = demo ? UserDefaults(suiteName: "app.screenscontrol.demo")! : .standard
@@ -444,19 +447,30 @@ struct DisplayItem: Identifiable, Sendable {
 
     func setBrightness(_ id: UInt32, value: Double) {
         guard !controlsBlocked, value.isFinite, let i = index(id), !displays[i].disconnected, !displays[i].suspended else { return }
-        let previous = displays[i].settings
-        displays[i].settings.brightness = min(1, max(0, value))
-        trackDarkAdjustment(id: id, previous: previous)
+        var settings = displays[i].settings
+        settings.brightness = min(1, max(0, value))
+        if settings != displays[i].settings { presetSelection.clear(for: displays[i].stableID) }
+        setBrightness(at: i, settings: settings, includeColor: false)
         let display = displays[i]
-        if display.backend == .software {
-            applyColor(display)
-        } else {
-            schedule(id: id, control: "Brillo") { $0.setBrightness(id, backend: display.backend, value: display.settings.brightness) }
-        }
         if display.builtIn && syncEnabled {
-            lastSourceBrightness = value
-            for other in displays where !other.builtIn && !other.suspended { setBrightness(other.id, value: value) }
+            for other in displays where !other.builtIn && !other.suspended { setBrightness(other.id, value: settings.brightness) }
         }
+    }
+
+    // Evaluate the complete image once so a profile's brightness and color share
+    // the same dark-preview snapshot, including on software-brightness displays.
+    private func setBrightness(at index: Int, settings: DisplaySettings, includeColor: Bool) {
+        let previous = displays[index].settings
+        displays[index].settings = settings
+        let display = displays[index]
+        trackDarkAdjustment(id: display.id, previous: previous)
+        if display.backend != .software {
+            schedule(id: display.id, control: "Brillo") {
+                $0.setBrightness(display.id, backend: display.backend, value: settings.brightness)
+            }
+        }
+        if includeColor || display.backend == .software { applyColor(display) }
+        if display.builtIn && syncEnabled { lastSourceBrightness = settings.brightness }
     }
 
     func setColor(_ id: UInt32, change: (inout DisplaySettings) -> Void) {
@@ -464,6 +478,7 @@ struct DisplayItem: Identifiable, Sendable {
         let previous = displays[i].settings
         change(&displays[i].settings)
         displays[i].settings = displays[i].settings.normalized()
+        if previous != displays[i].settings { presetSelection.clear(for: displays[i].stableID) }
         trackDarkAdjustment(id: id, previous: previous)
         applyColor(displays[i])
     }
@@ -541,16 +556,30 @@ struct DisplayItem: Identifiable, Sendable {
         setScreenEnabled(id: id, identity: display.stableID, enabled: display.blackedOut)
     }
 
+    func activePreset(for display: DisplayItem) -> UUID? {
+        presetSelection.activePreset(for: display.stableID)
+    }
+
+    func canApplyPreset(to display: DisplayItem) -> Bool {
+        guard !loading, !controlsBlocked, let current = selected, current.id == display.id,
+              current.stableID == display.stableID, !current.disconnected, !current.suspended,
+              !(2...5).contains(current.powerState ?? 1) else { return false }
+        return demo || UUID(uuidString: current.stableID) != nil
+    }
+
     func applyPreset(_ preset: DisplayPreset) {
-        guard !controlsBlocked, let id = selectedID, let i = index(id), !displays[i].disconnected, !displays[i].suspended else { return }
-        let previous = displays[i].settings
+        guard let id = selectedID, let i = index(id), canApplyPreset(to: displays[i]) else { return }
+        presetSelection.apply(preset.id, to: displays[i].stableID, current: displays[i].settings)
         var safe = preset.settings.normalized()
         safe.softwareDimming = max(0.1, safe.softwareDimming)
         safe.red = max(0.1, safe.red); safe.green = max(0.1, safe.green); safe.blue = max(0.1, safe.blue)
-        displays[i].settings = safe
-        trackDarkAdjustment(id: id, previous: previous)
-        setBrightness(id, value: safe.brightness)
-        if let updated = index(id) { applyColor(displays[updated]) }
+        setBrightness(at: i, settings: safe, includeColor: true)
+    }
+
+    func clearPreset() {
+        guard let id = selectedID, let i = index(id), canApplyPreset(to: displays[i]),
+              let original = presetSelection.removePreset(from: displays[i].stableID) else { return }
+        setBrightness(at: i, settings: original, includeColor: true)
     }
 
     func savePreset(name: String) {
@@ -564,6 +593,7 @@ struct DisplayItem: Identifiable, Sendable {
 
     func deletePreset(_ preset: DisplayPreset) {
         guard !BuiltInPresets.all.contains(where: { $0.id == preset.id }) else { return }
+        presetSelection.deletePreset(preset.id)
         presets.removeAll { $0.id == preset.id }
         saveCustomPresets()
     }
@@ -579,6 +609,11 @@ struct DisplayItem: Identifiable, Sendable {
         if displaysSleepEnabled || displaySleep.isKeepingMacAwake { setDisplaysSleepEnabled(false) }
         if id == nil || id == connectionRecord?.displayID || connectionRecord == nil { resetExternalDisplayRecovery() }
         guard !restoring else { if ensureVisible { emergencyRecoveryPending = true }; return }
+        if let id {
+            if let i = index(id) { presetSelection.clear(for: displays[i].stableID) }
+        } else {
+            presetSelection.clearAll()
+        }
         cancelDarkAdjustments(id)
         for item in pending.values { item.invalidate() }
         pending.removeAll(); revisions.removeAll()
@@ -649,6 +684,7 @@ struct DisplayItem: Identifiable, Sendable {
         }
         restoring = true
         syncEnabled = false
+        presetSelection.clearAll()
         cancelDarkAdjustments()
         blackout.restoreAll()
         reconnectIfNeeded(.restore) { self.recoverPreviousSettings(connectionRestored: $0) }
@@ -742,8 +778,10 @@ struct DisplayItem: Identifiable, Sendable {
         // A user may already have asked for a visible setting. Confirm that
         // setting rather than overwriting it with an earlier slider position.
         let target = DarkAdjustmentSafety.requiresReversion(displays[i].settings) ? record.preview.original : displays[i].settings
+        if target != displays[i].settings { presetSelection.clear(for: record.identity) }
         displays[i].settings = target
         let display = displays[i]
+        if display.builtIn && syncEnabled { lastSourceBrightness = target.brightness }
         if demo {
             darkAdjustments.removeValue(forKey: id)
             status = "Ajuste muy oscuro revertido en la demostración"
@@ -796,6 +834,7 @@ struct DisplayItem: Identifiable, Sendable {
 
     func shutdown(completion: @escaping (Bool) -> Void) {
         shuttingDown = true
+        presetSelection.clearAll()
         if !demo && (displaysSleepEnabled || displaySleep.isKeepingMacAwake) { displaySleep.wakeDisplays() }
         displaySleep.stopKeepingMacAwake()
         resetExternalDisplayRecovery()
@@ -830,16 +869,24 @@ struct DisplayItem: Identifiable, Sendable {
     private func pollSync() {
         guard syncEnabled, !syncInFlight, !loading, !controlsBlocked, !displaysSleepEnabled,
               let source = displays.first(where: { $0.builtIn && !$0.disconnected && $0.backend == .apple }), !demo else { return }
+        // A queued write or a stale read could echo a local profile change to
+        // other monitors. Only synchronize samples taken after the last write.
+        let key = "\(source.id)-Brillo"
+        guard buffers[key]?.hasPending != true, buffers[key]?.isInFlight != true else { return }
+        let revision = revisions[key]
         syncInFlight = true
         session.perform { [weak self] hardware in
             guard let self else { return }
             let value = hardware.readBrightness(source.id, backend: .apple)
             DispatchQueue.main.async {
                 self.syncInFlight = false
-                guard self.syncEnabled, !self.controlsBlocked, let i = self.index(source.id),
+                guard self.syncEnabled, !self.controlsBlocked, self.revisions[key] == revision, let i = self.index(source.id),
                       !self.displays[i].disconnected, self.displays[i].stableID == source.stableID, let value else { return }
                 guard self.lastSourceBrightness == nil || abs(value - self.lastSourceBrightness!) > 0.015 else { return }
                 self.lastSourceBrightness = value
+                if abs(self.displays[i].settings.brightness - value) > 0.015 {
+                    self.presetSelection.clear(for: source.stableID)
+                }
                 self.displays[i].settings.brightness = value
                 for display in self.displays where !display.builtIn && !display.suspended { self.setBrightness(display.id, value: value) }
             }
@@ -883,6 +930,10 @@ extension DisplayStore {
         }
     }
 
+    var visibleDisconnectExternalIDs: Set<UInt32> {
+        Set(eligibleExternals.compactMap { $0.state.isVisible ? $0.id : nil })
+    }
+
     var builtInDisconnectBlockedReason: String? {
         if shuttingDown { return "La app está restaurando las pantallas para salir." }
         if reconnecting || disconnectRequest != nil { return "Se está cambiando la conexión de la integrada." }
@@ -913,7 +964,7 @@ extension DisplayStore {
             revertDarkAdjustment(panel.id) { [weak self] in self?.setBuiltInDisconnected(true) }
             return
         }
-        let eligible = Set(eligibleExternals.compactMap { $0.state.isVisible ? $0.id : nil })
+        let eligible = visibleDisconnectExternalIDs
         let request = Progress(totalUnitCount: 1)
         disconnectRequest = request
         let initialExternals = currentExternalIDs()

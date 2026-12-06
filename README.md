@@ -1,4 +1,4 @@
-# ScreensControl 0.8.0
+# ScreensControl 0.8.1
 
 App de barra de menú para macOS y uso personal, inspirada en las funciones de control de pantallas de Lunar. Implementación propia en SwiftUI/AppKit; el transporte DDC adapta código MIT de m1ddc con su atribución incluida. No utiliza código ni identidad visual de Lunar.
 
@@ -9,7 +9,7 @@ App de barra de menú para macOS y uso personal, inspirada en las funciones de c
 - Pantallas individuales: detección con los nombres proporcionados por macOS, brillo nativo Apple y brillo externo DDC/CI en Apple Silicon compatible.
 - Temperatura aproximada 2500–10000 K, canales RGB y atenuación adicional por gamma.
 - Contraste, volumen y entrada de vídeo cuando el monitor responde al código DDC correspondiente.
-- Perfiles Día, Noche, Lectura y perfiles personalizados locales.
+- Ambos paneles marcan el perfil activo de cada pantalla, ya sea Día, Noche, Lectura o uno personalizado. Elige **Sin perfil** para recuperar el brillo, la temperatura, el balance RGB y la atenuación que tenía esa pantalla antes del primer perfil. Si ajustas uno de esos controles a mano, la selección vuelve a **Sin perfil** y se conservan tus valores.
 - Sincronización voluntaria del porcentaje de brillo de la integrada con los externos.
 - Switch global **Pantallas apagadas · Mac activo**: reposo real de todas las pantallas mediante macOS, mientras una aserción de energía permite que continúe el trabajo con la tapa abierta.
 - Recuperación de emergencia tras dos ciclos completos de desconectar y reconectar un monitor externo. Restaura las pantallas y los ajustes de la app; no reinicia el Mac.
@@ -36,6 +36,8 @@ Las pruebas de protocolo, persistencia y procesos simulados no sustituyen las pr
 
 ## Descargar e instalar
 
+Hasta que se publique la versión 0.8.1 (build 10), puedes obtener el nuevo aviso flotante compilando desde fuentes.
+
 Descarga `ScreensControl-0.8.0-AppleSilicon.dmg` de la [release privada v0.8.0](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.0) para instalar sin compilador ni herramientas de desarrollo. El instalador requiere un Mac con Apple Silicon (arm64) y acceso al repositorio. El ejecutable declara macOS 13.0 como mínimo. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
 
 1. Si ya hay otra copia abierta, desactiva **Abrir al iniciar sesión** si está activo y elige **Salir y restaurar** antes de reemplazarla. Configura el inicio automático desde la copia que conservarás en Aplicaciones.
@@ -50,7 +52,7 @@ El inicio de sesión, los permisos y los perfiles personales pertenecen a cada M
 
 Las fuentes se guardan en el [repositorio privado jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl). Para compilarlas necesitas las Command Line Tools de Apple con Swift 5.9 o posterior (`xcode-select --install`). No tiene dependencias de código de red ni requiere cuenta de desarrollador para este uso local.
 
-Desde la carpeta del proyecto que contiene la versión 0.8.0:
+Para compilar la versión 0.8.1, ejecuta el siguiente comando desde la carpeta del proyecto.
 
 ```sh
 bash scripts/build-app.sh
@@ -86,7 +88,9 @@ El campo `builtInDisconnect` indica si se encontró el símbolo privado. El diag
 
 Para trabajar sólo en el monitor externo, selecciona la integrada y activa **Desconectar pantalla**. Debe quedar al menos un externo conectado, activo y con imagen visible. El switch muestra el motivo cuando falta ese monitor, las pantallas están en reposo, quedan ajustes anteriores por recuperar o los controles están bloqueados. Antes de retirar la integrada, la app quita su capa negra y, si hay una vuelta de ajuste oscuro pendiente, recupera primero un ajuste visible.
 
-En la primera desconexión tienes **15 segundos** para pulsar **Conservar** o **Reconectar ahora**. La cuenta atrás aparece en el panel rápido y en la ventana grande, incluso si seleccionas el externo. Al vencer el plazo, la app solicita la reconexión. Una vez confirmada la desconexión, puedes repetirla sin cuenta atrás hasta salir de la app.
+En la primera desconexión aparece **Pantalla integrada desconectada** en un aviso flotante sobre el monitor externo, incluso si usas el atajo ⌃⌥⌘D con los controles cerrados. El aviso muestra cuántos de los **15 segundos** quedan. Pulsa **Conservar** para seguir trabajando sólo en el externo o **Reconectar ahora** para recuperar la integrada. El atajo ⌃⌥⌘D también la reconecta. Si dejas vencer el plazo, la app solicita la reconexión. Una vez confirmada la desconexión, puedes repetirla sin cuenta atrás hasta salir de la app.
+
+El aviso deja el foco en la app que usas y se cierra al conservar la desconexión o cuando la integrada vuelve a conectarse. La misma cuenta atrás aparece en los controles rápidos y en la ventana grande. Puedes probarla con las pantallas simuladas de `--demo`.
 
 La lista conserva **Pantalla integrada · desconectada**. Desactiva su switch para volver a usarla. Mientras tanto, los controles de brillo y color de la integrada quedan deshabilitados y la sincronización de brillo se pausa. La app también solicita reconectarla al perder el último externo, al despertar sin externo, al restaurar, en una recuperación de emergencia y al salir. Al iniciar sesión de nuevo o reiniciar, caduca la configuración solicitada con `.forSession`.
 
@@ -119,7 +123,7 @@ Los atajos usan posiciones de teclas ANSI; pueden variar en otros teclados. Las 
 
 Activa **DDC/CI** en el menú físico del monitor. La compatibilidad depende del modelo, firmware, puerto, cable y dock. Los controles no disponibles se deshabilitan u ocultan. El transporte DDC actual es para Apple Silicon; DDC en Intel sigue pendiente. Brillo nativo y gamma pueden funcionar en Intel.
 
-El brillo Apple, el transporte DDC y la desconexión de la integrada usan símbolos privados, cargados opcionalmente en ejecución. En 0.8.0 se busca `CGSConfigureDisplayEnabled` en CoreGraphics o `SLSConfigureDisplayEnabled` en SkyLight. La disponibilidad y la aceptación de una petición pueden cambiar con macOS. La app no está preparada para distribuir en la Mac App Store.
+El brillo Apple, el transporte DDC y la desconexión de la integrada usan símbolos privados, cargados opcionalmente en ejecución. En 0.8.1 se busca `CGSConfigureDisplayEnabled` en CoreGraphics o `SLSConfigureDisplayEnabled` en SkyLight. La disponibilidad y la aceptación de una petición pueden cambiar con macOS. La app no está preparada para distribuir en la Mac App Store.
 
 La temperatura es una aproximación visual por atenuación de canales, sin calibración ICC. Igualar porcentajes de brillo no iguala luminancia ni nits. HDR y DisplayLink pueden limitar gamma. True Tone y Night Shift cambian la apariencia; otras apps que usan gamma pueden sobrescribir los ajustes. Para evaluar el color, evita controles de gamma simultáneos de otras apps.
 

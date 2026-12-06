@@ -24,7 +24,8 @@ import IOKit.pwr_mgt
     private var observers: [NSObjectProtocol] = []
     private let commandQueue = DispatchQueue(label: "app.screenscontrol.display-sleep", qos: .userInitiated)
 
-    init() {
+    init(observeSystemSleep: Bool) {
+        guard observeSystemSleep else { return }
         let center = NSWorkspace.shared.notificationCenter
         observers.append(center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {

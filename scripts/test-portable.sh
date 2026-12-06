@@ -27,6 +27,17 @@ swiftc -swift-version 5 -module-cache-path "$test_cache" -enable-testing \
     -Xlinker -install_name -Xlinker '@rpath/libScreenHardware.dylib' \
     "$project_dir"/Sources/ScreenHardware/*.swift -o "$test_work/libScreenHardware.dylib"
 
+# Link the demo store and its dependencies without starting AppKit or
+# requiring SwiftUI compiler plugins for the app's views.
+store_dir="$project_dir/Sources/ScreensControl"
+swiftc -swift-version 5 -module-cache-path "$test_cache" -enable-testing \
+    -module-name ScreensControl -emit-library -emit-module \
+    -emit-module-path "$test_work/ScreensControl.swiftmodule" \
+    -I "$test_work" -L "$test_work" -lScreenCore -lScreenHardware \
+    -Xlinker -install_name -Xlinker '@rpath/libScreensControl.dylib' \
+    "$store_dir"/{DisplayStore,HardwareSession,DisplaySleepController,BlackoutController,BrightnessRecoveryKeyMonitor,ControlTrace}.swift \
+    -o "$test_work/libScreensControl.dylib"
+
 python3 - "$project_dir" "$test_work/main.swift" <<'PY'
 from pathlib import Path
 import json
@@ -63,12 +74,14 @@ for path in sorted((project / "Tests").glob("*Tests/*Tests.swift")):
 
 if not test_count:
     raise SystemExit("No tests found; refusing an empty successful run")
-output.write_text("\n".join(sources + invocations + ["PortableTests.finish()\n"]))
+# main.swift runs these synchronous cases on the main thread, including the
+# @MainActor demo store tests that process their callbacks on the main run loop.
+output.write_text("\n".join(sources + ["MainActor.assumeIsolated {"] + invocations + ["}", "PortableTests.finish()\n"]))
 print(f"Running {test_count} existing test methods without XCTest...", flush=True)
 PY
 
 swiftc -swift-version 5 -module-cache-path "$test_cache" \
-    -I "$test_work" -L "$test_work" -lScreenCore -lScreenHardware \
+    -I "$test_work" -L "$test_work" -lScreenCore -lScreenHardware -lScreensControl \
     -Xlinker -rpath -Xlinker "$test_work" \
     "$project_dir/scripts/PortableAssertions.swift" "$test_work/main.swift" \
     -o "$test_work/ScreenTests"

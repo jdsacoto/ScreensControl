@@ -1,4 +1,6 @@
-# Instalar ScreensControl 0.8.0
+# Instalar ScreensControl 0.8.1
+
+Hasta que se publique la versión 0.8.1 (build 10), se compila desde fuentes siguiendo los pasos de esta guía.
 
 La versión 0.8.0 está publicada como `ScreensControl-0.8.0-AppleSilicon.dmg` en la [release privada v0.8.0](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.0) y se instala sin compilar. Las versiones anteriores siguen disponibles en las releases. Necesitas una cuenta de GitHub con acceso al repositorio. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
 
@@ -44,7 +46,7 @@ La compilación requiere Command Line Tools de Apple con Swift 5.9 o posterior, 
 xcode-select --install
 ```
 
-Para compilar 0.8.0, ejecuta este comando en la carpeta del proyecto que contiene la desconexión de la integrada:
+Para compilar 0.8.1, ejecuta el siguiente comando desde la carpeta del proyecto.
 
 ```sh
 bash scripts/build-app.sh

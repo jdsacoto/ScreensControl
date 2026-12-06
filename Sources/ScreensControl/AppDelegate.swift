@@ -9,6 +9,7 @@ import Carbon
     private var mainWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var quickControls: NSPopover?
+    private var disconnectNotice: DisconnectTrialPanelController?
     private var hotKeys: [EventHotKeyRef] = []
     private var eventHandler: EventHandlerRef?
     private var didRegisterHotKeys = false
@@ -31,6 +32,7 @@ import Carbon
         statusItem?.button?.setAccessibilityIdentifier("screenscontrol-quick-controls")
         statusItem?.button?.target = self
         statusItem?.button?.action = #selector(toggleQuickControls)
+        disconnectNotice = DisconnectTrialPanelController(store: store)
         store.start()
         loginItem.refresh()
         registerHotKeys()
@@ -38,6 +40,7 @@ import Carbon
         displayObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
+                self.disconnectNotice?.update()
                 self.topologyTimer?.invalidate()
                 let timer = Timer(timeInterval: 0.25, repeats: false) { [weak self] _ in
                     MainActor.assumeIsolated { self?.store.handleDisplayTopologyChange() }

@@ -1,4 +1,22 @@
-# Validación de ScreensControl 0.8.0
+# Validación de ScreensControl 0.8.1
+
+## Aviso de la cuenta atrás en 0.8.1 (build 10)
+
+En la prueba física de **0.8.0**, el usuario confirmó que al desconectar la integrada con ⌃⌥⌘D y los controles cerrados comenzaba el plazo de 15 segundos, pero no aparecía ningún aviso. Los botones estaban dentro de los controles rápidos y la ventana grande. Sin **Conservar** a la vista, la integrada se reconectaba al vencer el plazo.
+
+El 6 de diciembre de 2026 pasaron **145 pruebas con cero fallos** en XCTest y en el ejecutor portable (5381 aserciones). A las 135 anteriores se añadieron siete casos de selección de pantalla, posición y texto, y tres del `DisplayStore` en demo. Con un reloj simulado se comprobó que la acción del atajo (`toggleBuiltInDisconnect()`) inicia el plazo en 15 s, que **Conservar** mantiene la integrada desconectada incluso después del plazo original y que tanto **Reconectar ahora** como el vencimiento recuperan la integrada y retiran la petición de aviso. Estas pruebas usan pantallas simuladas y se ejecutaron sin abrir la interfaz de la app.
+
+La compilación de depuración terminó sin avisos. `bash scripts/build-app.sh` generó `dist/ScreensControl.app` con versión 0.8.1 y build 10. Se verificó la firma local. SwiftPM repitió los dos avisos de obsolescencia del motor de compilación del script ya registrados en 0.8.0.
+
+En 0.8.1, la cuenta atrás tiene un panel flotante propio. Queda pendiente la comprobación física de su apariencia y posición en el externo tras retirar la integrada, de su recolocación al cambiar la disposición de pantallas y de que el foco permanezca en la aplicación en uso, también a pantalla completa. En esa sesión se podrán comprobar el anuncio de accesibilidad, ambos botones y la reconexión por vencimiento.
+
+## Sin perfil en 0.8.1 (build 10)
+
+En 0.8.0, después de aplicar Día, Noche o Lectura, faltaba una forma de recuperar los ajustes anteriores. En 0.8.1, **Sin perfil** devuelve a la pantalla seleccionada el brillo, la temperatura, el balance RGB y la atenuación que tenía antes del primer perfil, incluso después de pasar de Día a Noche.
+
+Pasaron **161 pruebas con cero fallos** tanto en XCTest como en el ejecutor portable, que contó **5477 aserciones**. Los ocho casos de `PresetSelectionTests` y los ocho de `PresetSelectionStoreTests` comprobaron la recuperación por pantalla y que un cambio manual de brillo o color descarta la selección y conserva los valores ajustados. Restaurar una pantalla limpia su selección y la recuperación de emergencia limpia todas. Con los controles bloqueados por una restauración, o con la pantalla suspendida o desconectada, se rechazaron tanto la aplicación como la retirada del perfil. En una comprobación adicional en demo, la ruta de salida limpió las selecciones de ambas pantallas.
+
+Con la sincronización activa en demo, aplicar y quitar un perfil en la integrada conservó el brillo y el perfil del externo. Para evitar que una lectura atrasada propague el cambio a los externos, `pollSync` espera a que terminen las escrituras de brillo e ignora las muestras anteriores a la última escritura. Queda pendiente probar **Sin perfil** en el hardware real desde los controles rápidos y la ventana principal, y comprobar la sincronización de brillo entre la integrada y el externo con un perfil aplicado.
 
 ## Desconexión de la integrada en 0.8.0
 

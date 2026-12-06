@@ -262,16 +262,27 @@ struct QuickControlsView: View {
         HStack {
             Label("Perfiles", systemImage: "square.stack").font(.system(size: 11))
             Spacer()
-            Menu("Aplicar perfil") {
-                ForEach(store.presets) { preset in
-                    Button("\(preset.name) · \(percent(preset.settings.brightness))") {
-                        guard isCurrent(display), store.selectedID == display.id else { return }
-                        store.applyPreset(preset)
+            Picker("Aplicar perfil", selection: Binding(
+                get: { store.activePreset(for: display) },
+                set: { presetID in
+                    guard store.canApplyPreset(to: display) else { return }
+                    if let presetID {
+                        if let preset = store.presets.first(where: { $0.id == presetID }) {
+                            store.applyPreset(preset)
+                        }
+                    } else {
+                        store.clearPreset()
                     }
                 }
+            )) {
+                Text("Sin perfil").tag(nil as UUID?)
+                ForEach(store.presets) { preset in
+                    Text("\(preset.name) · \(percent(preset.settings.brightness))").tag(Optional(preset.id))
+                }
             }
+            .pickerStyle(.menu).labelsHidden()
             .font(.system(size: 11))
-            .disabled(display.suspended)
+            .disabled(!store.canApplyPreset(to: display))
             .accessibilityLabel("Aplicar un perfil a \(display.name)")
         }.quickCard()
     }

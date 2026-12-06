@@ -34,7 +34,7 @@ struct ContentView: View {
                                 brightnessCard(display)
                                 colorCard(display)
                                 if display.contrast != nil || display.volume != nil || display.input != nil { hardwareCard(display) }
-                                presetsCard
+                                presetsCard(display)
                                 powerCard(display)
                             }.disabled(store.loading || store.controlsBlocked || display.disconnected)
                             if let error = store.error { errorBanner(error) }
@@ -113,7 +113,7 @@ struct ContentView: View {
                     .font(.system(size: 10)).foregroundStyle(muted).lineSpacing(3)
                 Divider().overlay(.white.opacity(0.04))
                 Button { ui.showInfo = true } label: { Label("Compatibilidad y atajos", systemImage: "info.circle").font(.system(size: 11)) }.buttonStyle(.plain).foregroundStyle(muted)
-                HStack { Text("v0.8.0 · PERSONAL").tracking(1.4); Spacer(); Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5); Text("Local") }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
+                HStack { Text("v0.8.1 · PERSONAL").tracking(1.4); Spacer(); Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5); Text("Local") }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
             }.padding(20).background(Color.black.opacity(0.12))
         }.background(Color.black.opacity(0.14))
     }
@@ -342,7 +342,7 @@ struct ContentView: View {
         }
     }
 
-    private var presetsCard: some View {
+    private func presetsCard(_ display: DisplayItem) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Label("Tus perfiles", systemImage: "square.stack").font(.system(size: 14, weight: .medium))
@@ -350,22 +350,50 @@ struct ContentView: View {
                 Button { ui.savingPreset = true } label: { Label("Guardar actual", systemImage: "plus").font(.system(size: 10)) }.buttonStyle(.plain).foregroundStyle(accent)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 10)], spacing: 10) {
+                presetButton(nil, for: display)
+                    .help("Recuperar el brillo y el color anteriores al primer perfil de esta pantalla")
                 ForEach(store.presets) { preset in
-                    Button { store.applyPreset(preset) } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: preset.name == "Noche" ? "moon" : (preset.name == "Lectura" ? "book" : "sun.horizon"))
-                                .font(.system(size: 17, weight: .light)).foregroundStyle(accent)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(preset.name).font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
-                                Text("\(Int(preset.settings.brightness * 100))% · \(Int(preset.settings.temperature)) K").font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
-                            }
-                            Spacer(minLength: 0)
-                        }.padding(13).background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
-                    }.buttonStyle(.plain)
+                    presetButton(preset, for: display)
                         .contextMenu { if !BuiltInPresets.all.contains(where: { $0.id == preset.id }) { Button("Eliminar perfil", role: .destructive) { store.deletePreset(preset) } } }
                 }
-            }
+            }.disabled(!store.canApplyPreset(to: display))
         }.padding(22).background(card, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func presetButton(_ preset: DisplayPreset?, for display: DisplayItem) -> some View {
+        let selected = store.activePreset(for: display) == preset?.id
+        let symbol: String
+        switch preset?.name {
+        case nil: symbol = "arrow.uturn.backward"
+        case "Noche": symbol = "moon"
+        case "Lectura": symbol = "book"
+        default: symbol = "sun.horizon"
+        }
+        return Button {
+            guard store.canApplyPreset(to: display) else { return }
+            if let preset { store.applyPreset(preset) } else { store.clearPreset() }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: selected ? "checkmark.circle.fill" : symbol)
+                    .font(.system(size: 17, weight: .light)).foregroundStyle(accent)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(preset?.name ?? "Sin perfil").font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+                    Group {
+                        if let preset {
+                            Text("\(Int(preset.settings.brightness * 100))% · \(Int(preset.settings.temperature)) K")
+                        } else {
+                            Text(selected ? "Ajustes actuales" : "Ajustes previos")
+                        }
+                    }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(13)
+            .background(selected ? accent.opacity(0.1) : Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func powerCard(_ display: DisplayItem) -> some View {

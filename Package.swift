@@ -14,7 +14,8 @@ let package = Package(
             .linkedFramework("SwiftUI"), .linkedFramework("Carbon")
         ]),
         .testTarget(name: "ScreenCoreTests", dependencies: ["ScreenCore"]),
-        .testTarget(name: "ScreenHardwareTests", dependencies: ["ScreenHardware"])
+        .testTarget(name: "ScreenHardwareTests", dependencies: ["ScreenHardware"]),
+        .testTarget(name: "ScreensControlTests", dependencies: ["ScreensControl", "ScreenCore"])
     ],
     swiftLanguageVersions: [.v5]
 )

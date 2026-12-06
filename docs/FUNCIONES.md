@@ -1,4 +1,4 @@
-# ScreensControl 0.8.0: inventario y plan de funciones
+# Inventario y plan de funciones de ScreensControl 0.8.1
 
 Referencia funcional revisada el 21 de octubre de 2026. Proyecto propio para uso personal, con interfaz y código independientes. V1 identifica funciones presentes en el código de esta entrega; su compatibilidad física depende del equipo y debe verificarse por monitor. V2 y V3 son objetivos pendientes. No implica compatibilidad universal ni paridad con Lunar.
 
@@ -42,6 +42,10 @@ La interfaz muestra los nombres de pantalla proporcionados por macOS, que pueden
 
 ScreensControl inicia como app de barra, sin ventana ni icono en el Dock. El icono superior abre los controles rápidos y **Abrir app** abre la ventana grande. Cerrar la ventana conserva la sesión y las funciones de la app; **Salir y restaurar** restaura los ajustes y termina el proceso. La detección de pantallas se inicia con la app, aunque no se abra la ventana.
 
+**Aviso de desconexión de la integrada (0.8.1, build 10).** Al iniciar la cuenta atrás desde el atajo ⌃⌥⌘D, el menú o cualquiera de las dos vistas, un panel flotante muestra «Pantalla integrada desconectada» y «Se reconectará en N s». Ofrece **Conservar** como acción predeterminada, **Reconectar ahora** y el recordatorio «⌃⌥⌘D reconecta». Comparte la cuenta atrás de 15 segundos y ambas acciones con los controles rápidos y la ventana grande. El modo `--demo` permite simular la misma desconexión.
+
+El aviso aparece centrado en el tercio superior del área útil de un externo visible. Tiene preferencia la pantalla principal si es externa. Cuando cambia la disposición de pantallas, el panel ajusta su posición. Si en ese momento no hay un externo visible, la cuenta atrás sigue hasta que la app solicite la reconexión. En `--demo`, si sólo hay una pantalla integrada física, su escritorio representa al externo simulado. El aviso mantiene el foco en la aplicación en uso, anuncia su aparición mediante accesibilidad y se cierra al confirmar o al completarse la reconexión, también cuando vence el plazo.
+
 **Abrir al iniciar sesión** registra voluntariamente la app mediante `SMAppService.mainApp`; al entrar en la sesión de usuario se abre silenciosamente en la barra. El mismo switch desactiva el registro. Si macOS devuelve un estado pendiente de autorización (`requiresApproval`), se debe revisar **Ajustes del Sistema → General → Ítems de inicio** y confirmar después que la app muestra el estado activo. Esta documentación describe la función; el estado del registro se comprueba en cada equipo.
 
 | Grupo | Función que construiremos | Fase | Criterio de aceptación |
@@ -60,7 +64,7 @@ ScreensControl inicia como app de barra, sin ventana ni icono en el Dock. El ico
 | Recuperación | Tres pulsaciones de subir brillo en dos segundos | V1 | Observador pasivo, permiso explícito de entrada, contar DOWN/UP distintos e ignorar autorepeat; informar si falta autorización |
 | Energía | Switch Mostrar imagen por monitor | V1 | Negro reversible por clic/Escape/atajo; última visible recupera en 60 segundos, otras pueden permanecer ocultas; no apaga retroiluminación |
 | Energía | Desconexión real de la integrada y reconexión automática | V1 | Implementada en código con API privada de CoreGraphics/SkyLight y configuración de sesión. Política, plazo de 15 s, marca privada y guardián comprobados con simulación. Desconexión, retroiluminación y rescate físicos pendientes. |
-| Perfiles | Guardar/aplicar presets locales a la pantalla seleccionada | V1 | Valores de brillo/color; sin guardar el modo negro ni aplicar automáticamente por conexión |
+| Perfiles | Guardar y aplicar perfiles locales por pantalla | V1 | Ambos paneles marcan el perfil activo durante la sesión. «Sin perfil» recupera el brillo, la temperatura, el RGB y la atenuación anteriores al primer perfil. Un ajuste manual o borrar el perfil activo conserva los valores actuales. |
 | Sincronización | Copiar el porcentaje de brillo de la integrada a los externos | V1 | Activación voluntaria; sin curvas perceptuales ni equivalencia en nits |
 | Recuperación | Restaurar color y salir del modo negro | V1 | Botón/atajo de emergencia y limpieza al salir normalmente |
 | DDC | Contraste, volumen y selección de entrada | V1 | Habilitar sólo controles que responden a lectura DDC; cada firmware puede comportarse de modo distinto |
