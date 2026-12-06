@@ -1,4 +1,4 @@
-# Inventario y plan de funciones de ScreensControl 0.8.1
+# Inventario y plan de funciones de ScreensControl 0.8.2
 
 Referencia funcional revisada el 21 de octubre de 2026. Proyecto propio para uso personal, con interfaz y código independientes. V1 identifica funciones presentes en el código de esta entrega; su compatibilidad física depende del equipo y debe verificarse por monitor. V2 y V3 son objetivos pendientes. No implica compatibilidad universal ni paridad con Lunar.
 
@@ -36,11 +36,15 @@ Los ejemplos oficiales incluyen organizar posición/orientación, conectar Sidec
 
 **V1 significa implementada en código, no validada en todos los equipos.** El README recoge las comprobaciones realmente ejecutadas. No se han probado automáticamente acciones de apagado, cambio de entrada o desconexión sobre pantallas reales.
 
-La entrega también incluye `--diagnose`, diagnóstico de sólo lectura de las pantallas actuales, y `--demo`, interfaz con pantallas simuladas sin escrituras al hardware. No es todavía una CLI general para cambiar parámetros.
+La entrega también incluye `--diagnose`, diagnóstico de sólo lectura, y `--demo`, interfaz con pantallas simuladas sin escrituras al hardware. Por cada pantalla en línea, el diagnóstico incluye fabricante, modelo, número de serie, resolución en píxeles, tamaño físico en milímetros y el indicador `placeholder`.
 
 La interfaz muestra los nombres de pantalla proporcionados por macOS, que pueden ser genéricos si el sistema no informa el modelo. La recuperación por reconexión observa cambios en los monitores externos detectados y no identifica el cable: HDMI o USB-C a DisplayPort son ejemplos de conexión, sujetos a las pruebas de cada monitor y adaptador.
 
 ScreensControl inicia como app de barra, sin ventana ni icono en el Dock. El icono superior abre los controles rápidos y **Abrir app** abre la ventana grande. Cerrar la ventana conserva la sesión y las funciones de la app; **Salir y restaurar** restaura los ajustes y termina el proceso. La detección de pantallas se inicia con la app, aunque no se abra la ventana.
+
+**Reconexión al retirar el último externo (0.8.2, build 11).** En la prueba física de la 0.8.1, macOS notificó la retirada del cable y dejó en línea una pantalla de relleno. La app la contó como externo y la integrada quedó desconectada. La 0.8.2 clasifica como relleno sólo las pantallas no integradas con fabricante `0x756E6B6E` (`unkn`). Las omite del selector, los nombres de externos y la ubicación del aviso flotante, y las excluye de las escrituras de brillo, gamma y DDC. Sólo un externo real, activo y con imagen visible permite desconectar la integrada.
+
+El paso de un externo real a la pantalla de relleno cuenta como retirada del monitor para la secuencia de dos ciclos. Si la integrada tiene marca de desconexión, la app solicita reconectarla cuando pierde el último externo real o despierta sin él. Mientras conserva la marca, comprueba también la presencia del externo cada dos segundos, incluso si falta la notificación de macOS. En la prueba física de la 0.8.2 la integrada volvió en menos de un segundo al retirar el cable; queda pendiente el despertar del reposo sin monitor externo.
 
 **Aviso de desconexión de la integrada (0.8.1, build 10).** Al iniciar la cuenta atrás desde el atajo ⌃⌥⌘D, el menú o cualquiera de las dos vistas, un panel flotante muestra «Pantalla integrada desconectada» y «Se reconectará en N s». Ofrece **Conservar** como acción predeterminada, **Reconectar ahora** y el recordatorio «⌃⌥⌘D reconecta». Comparte la cuenta atrás de 15 segundos y ambas acciones con los controles rápidos y la ventana grande. El modo `--demo` permite simular la misma desconexión.
 
@@ -63,7 +67,7 @@ El aviso aparece centrado en el tercio superior del área útil de un externo vi
 | Recuperación | Dos ciclos completos de desconectar/reconectar monitor externo | V1 | Observar monitores sin identificar el cable, ignorar duplicados y renumeraciones; despertar/restaurar tras el segundo ciclo; prueba física pendiente |
 | Recuperación | Tres pulsaciones de subir brillo en dos segundos | V1 | Observador pasivo, permiso explícito de entrada, contar DOWN/UP distintos e ignorar autorepeat; informar si falta autorización |
 | Energía | Switch Mostrar imagen por monitor | V1 | Negro reversible por clic/Escape/atajo; última visible recupera en 60 segundos, otras pueden permanecer ocultas; no apaga retroiluminación |
-| Energía | Desconexión real de la integrada y reconexión automática | V1 | Implementada en código con API privada de CoreGraphics/SkyLight y configuración de sesión. Política, plazo de 15 s, marca privada y guardián comprobados con simulación. Desconexión, retroiluminación y rescate físicos pendientes. |
+| Energía | Desconexión real de la integrada y reconexión automática | V1 | Exigir un externo visible para desconectar. Con la marca presente, solicitar la reconexión al desaparecer el último externo real, aunque macOS muestre una pantalla de relleno. Retirada del cable comprobada físicamente en 0.8.2; despertar del reposo pendiente. |
 | Perfiles | Guardar y aplicar perfiles locales por pantalla | V1 | Ambos paneles marcan el perfil activo durante la sesión. «Sin perfil» recupera el brillo, la temperatura, el RGB y la atenuación anteriores al primer perfil. Un ajuste manual o borrar el perfil activo conserva los valores actuales. |
 | Sincronización | Copiar el porcentaje de brillo de la integrada a los externos | V1 | Activación voluntaria; sin curvas perceptuales ni equivalencia en nits |
 | Recuperación | Restaurar color y salir del modo negro | V1 | Botón/atajo de emergencia y limpieza al salir normalmente |

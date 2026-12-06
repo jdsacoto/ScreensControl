@@ -12,6 +12,7 @@ final class DisplayConnectionControllerTests: XCTestCase {
         var online: [UInt32] = [7, 9]
         var builtinID: UInt32 = 7
         var active: Set<UInt32> = [7, 9]
+        var externalVendor: UInt32 = 19501
         var offlineIdentity: UUID?
         var fail = false
         var enumerationFailed = false
@@ -19,6 +20,7 @@ final class DisplayConnectionControllerTests: XCTestCase {
         init(_ uuid: UUID) { self.uuid = uuid }
         func onlineDisplayIDs() -> [UInt32]? { enumerationFailed ? nil : online }
         func isBuiltin(_ id: UInt32) -> Bool { id == builtinID }
+        func vendor(_ id: UInt32) -> UInt32 { isBuiltin(id) ? 1552 : externalVendor }
         func isActive(_ id: UInt32) -> Bool { active.contains(id) }
         func identity(_ id: UInt32) -> UUID? {
             online.contains(id) ? (id == builtinID ? uuid : nil) : offlineIdentity
@@ -122,6 +124,26 @@ final class DisplayConnectionControllerTests: XCTestCase {
             XCTAssertFalse(controller.disconnect(displayID: 7, identity: uuid, eligibleExternalIDs: [9]))
             XCTAssertEqual(backend.calls, [])
             XCTAssertEqual(watchdog.stops, 1)
+            let saved = try file.load()
+            XCTAssertNil(saved)
+        }
+    }
+
+    func testActivePlaceholderInEligibleIDsNeverPermitsDisconnect() throws {
+        try withFixture { controller, backend, watchdog, file, _ in
+            backend.externalVendor = 1970170734
+            XCTAssertFalse(controller.disconnect(displayID: 7, identity: uuid, eligibleExternalIDs: [9]))
+            XCTAssertTrue(controller.errorMessage?.contains("monitor externo") == true)
+            XCTAssertEqual(watchdog.starts, 0)
+
+            // The initial check can also succeed before a topology change during
+            // guard startup. The final check must reclassify the eligible ID.
+            backend.externalVendor = 19501
+            watchdog.onStart = { backend.externalVendor = 1970170734; return true }
+            XCTAssertFalse(controller.disconnect(displayID: 7, identity: uuid, eligibleExternalIDs: [9]))
+            XCTAssertEqual(watchdog.starts, 1)
+            XCTAssertEqual(watchdog.stops, 1)
+            XCTAssertEqual(backend.calls, [])
             let saved = try file.load()
             XCTAssertNil(saved)
         }

@@ -12,11 +12,21 @@ public final class GammaController {
     }
     private var originals: [UInt32: Table] = [:]
     private var modified: Set<UInt32> = []
+    private let onlineKinds: () -> [DisplayKind]?
+    private let restoreColorSync: () -> Void
     public var modifiedDisplayIDs: Set<UInt32> { modified }
-    public init() {}
+    public convenience init() {
+        self.init(onlineKinds: { CoreGraphicsConnectionBackend.readOnlineDisplayIDs()?.map(DisplayKind.current) },
+                  restoreColorSync: CGDisplayRestoreColorSyncSettings)
+    }
+
+    init(onlineKinds: @escaping () -> [DisplayKind]?, restoreColorSync: @escaping () -> Void) {
+        self.onlineKinds = onlineKinds
+        self.restoreColorSync = restoreColorSync
+    }
 
     private func capture(_ id: UInt32) -> Table? {
-        guard let identity = DisplayIdentity.current(id) else { return nil }
+        guard let identity = DisplayIdentity.controllable(id) else { return nil }
         let capacity = CGDisplayGammaTableCapacity(id)
         guard capacity > 1, capacity <= 65_536 else { return nil }
         var red = [CGGammaValue](repeating: 0, count: Int(capacity))
@@ -37,7 +47,7 @@ public final class GammaController {
     /// Persist the recovery marker after capturing the original and before any
     /// gamma write. Failure leaves the display unchanged.
     public func apply(_ id: UInt32, settings: DisplaySettings, beforeMutation: (String) -> Bool) -> Bool {
-        guard let currentIdentity = DisplayIdentity.current(id) else { return false }
+        guard let currentIdentity = DisplayIdentity.controllable(id) else { return false }
         if let original = originals[id], original.identity != currentIdentity {
             discardSnapshot(id)
             return false
@@ -50,28 +60,24 @@ public final class GammaController {
         var green = table.green.map { min(1, max(0, $0 * channels.green)) }
         var blue = table.blue.map { min(1, max(0, $0 * channels.blue)) }
         guard DisplayIdentity.current(id) == table.identity, beforeMutation(table.identity),
-              DisplayIdentity.current(id) == table.identity else { return false }
+              DisplayIdentity.controllable(id) == table.identity else { return false }
         let result = CGSetDisplayTransferByTable(id, UInt32(red.count), &red, &green, &blue)
         if result == .success { modified.insert(id) }
         return result == .success
     }
 
     @discardableResult public func restore(_ id: UInt32) -> Bool {
-        guard let identity = DisplayIdentity.current(id) else { return originals[id] == nil }
+        guard let identity = DisplayIdentity.controllable(id) else { return originals[id] == nil }
         // A display can reconnect under a different CGDisplayID in this session.
         guard let sourceID = originals.first(where: { $0.value.identity == identity && modified.contains($0.key) })?.key else {
             return originals[id] == nil
         }
         guard var table = originals[sourceID] else { return false }
-        switch DisplayIdentity.compare(expected: table.identity, current: DisplayIdentity.current(id)) {
-        case .offline: return false // Retain the snapshot for a later retry.
-        case .replaced: return false
-        case .match: break
-        }
         // A pre-existing fully dark table is not a safe restoration target.
-        guard Self.isSafeOriginal(red: table.red, green: table.green, blue: table.blue) else {
-            resetToSystemProfile()
-            return isVisiblyUsable(id)
+        let safe = Self.isSafeOriginal(red: table.red, green: table.green, blue: table.blue)
+        guard DisplayIdentity.controllable(id) == table.identity else { return false }
+        guard safe else {
+            return resetToSystemProfile() && isVisiblyUsable(id)
         }
         let result = CGSetDisplayTransferByTable(id, UInt32(table.red.count), &table.red, &table.green, &table.blue)
         if result == .success { discardSnapshot(sourceID) }
@@ -86,9 +92,13 @@ public final class GammaController {
 
     /// Emergency-only reset: recover a usable calibrated system color pipeline
     /// even if a previous app/session left a fully black gamma table behind.
-    public func resetToSystemProfile() {
-        CGDisplayRestoreColorSyncSettings()
+    @discardableResult public func resetToSystemProfile() -> Bool {
+        // ColorSync resets every display. With a placeholder present, keep
+        // the original tables for individual restoration on identified panels.
+        guard let kinds = onlineKinds(), !kinds.isEmpty, !kinds.contains(.placeholder) else { return false }
+        restoreColorSync()
         discardAllSnapshots()
+        return true
     }
 
     func isVisiblyUsable(_ id: UInt32) -> Bool {

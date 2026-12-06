@@ -5,6 +5,14 @@ final class BuiltInDisconnectPolicyTests: XCTestCase {
     private typealias Policy = BuiltInDisconnectPolicy
     private let visible = Policy.External(online: true, active: true, blackedOut: false, suspended: false)
 
+    func testOnlyTheMeasuredUnknownVendorIdentifiesANonBuiltInPlaceholder() {
+        XCTAssertEqual(DisplayKind(isBuiltIn: false, vendor: 0x756E6B6E), .placeholder)
+        XCTAssertEqual(DisplayKind(isBuiltIn: false, vendor: 19501), .external)
+        XCTAssertEqual(DisplayKind(isBuiltIn: false, vendor: 0), .external)
+        XCTAssertEqual(DisplayKind(isBuiltIn: true, vendor: 1552), .builtIn)
+        XCTAssertEqual(DisplayKind(isBuiltIn: true, vendor: 0x756E6B6E), .builtIn)
+    }
+
     private func reason(_ externals: [Policy.External], isBuiltIn: Bool = true, isAvailable: Bool = true,
                         asleep: Bool = false, blocked: Bool = false, pending: Bool = false,
                         closing: Bool = false) -> String? {

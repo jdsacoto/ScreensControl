@@ -1,4 +1,4 @@
-# ScreensControl 0.8.1
+# ScreensControl 0.8.2
 
 App de barra de menú para macOS y uso personal, inspirada en las funciones de control de pantallas de Lunar. Implementación propia en SwiftUI/AppKit; el transporte DDC adapta código MIT de m1ddc con su atribución incluida. No utiliza código ni identidad visual de Lunar.
 
@@ -36,6 +36,8 @@ Las pruebas de protocolo, persistencia y procesos simulados no sustituyen las pr
 
 ## Descargar e instalar
 
+La corrección de la reconexión está en **0.8.2 (build 11)**. Hasta que se publique su DMG, esta versión se compila desde las fuentes.
+
 Descarga `ScreensControl-0.8.1-AppleSilicon.dmg` de la [release privada v0.8.1](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.1) para instalar sin compilador ni herramientas de desarrollo. El instalador requiere un Mac con Apple Silicon (arm64) y acceso al repositorio. El ejecutable declara macOS 13.0 como mínimo. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
 
 1. Si ya hay otra copia abierta, desactiva **Abrir al iniciar sesión** si está activo y elige **Salir y restaurar** antes de reemplazarla. Configura el inicio automático desde la copia que conservarás en Aplicaciones.
@@ -50,7 +52,7 @@ El inicio de sesión, los permisos y los perfiles personales pertenecen a cada M
 
 Las fuentes se guardan en el [repositorio privado jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl). Para compilarlas necesitas las Command Line Tools de Apple con Swift 5.9 o posterior (`xcode-select --install`). No tiene dependencias de código de red ni requiere cuenta de desarrollador para este uso local.
 
-Para compilar la versión 0.8.1, ejecuta el siguiente comando desde la carpeta del proyecto.
+Para compilar la versión 0.8.2, ejecuta el siguiente comando desde la carpeta del proyecto.
 
 ```sh
 bash scripts/build-app.sh
@@ -80,7 +82,7 @@ Para obtener un diagnóstico de sólo lectura:
 dist/ScreensControl.app/Contents/MacOS/ScreensControl --diagnose
 ```
 
-El campo `builtInDisconnect` indica si se encontró el símbolo privado. El diagnóstico lo consulta sin ejecutar una desconexión. Los perfiles guardados en demostración están separados de los reales. La app no aplica perfiles ni cambios de brillo automáticamente al iniciar.
+El campo `builtInDisconnect` indica si se encontró el símbolo privado. Por cada pantalla en línea, el diagnóstico incluye fabricante (`vendor`), modelo, número de serie, tamaño físico en milímetros y `placeholder`, que indica si se trata de una pantalla de relleno. Los perfiles guardados en demostración están separados de los reales. La app no aplica perfiles ni cambios de brillo automáticamente al iniciar.
 
 ## Uso y recuperación
 
@@ -91,6 +93,8 @@ En la primera desconexión aparece **Pantalla integrada desconectada** en un avi
 El aviso deja el foco en la app que usas y se cierra al conservar la desconexión o cuando la integrada vuelve a conectarse. La misma cuenta atrás aparece en los controles rápidos y en la ventana grande. Puedes probarla con las pantallas simuladas de `--demo`.
 
 La lista conserva **Pantalla integrada · desconectada**. Desactiva su switch para volver a usarla. Mientras tanto, los controles de brillo y color de la integrada quedan deshabilitados y la sincronización de brillo se pausa. La app también solicita reconectarla al perder el último externo, al despertar sin externo, al restaurar, en una recuperación de emergencia y al salir. Al iniciar sesión de nuevo o reiniciar, caduca la configuración solicitada con `.forSession`.
+
+En la prueba física de la **0.8.1**, al retirar el cable del último monitor externo la integrada siguió desconectada. macOS notificó el cambio, pero dejó en línea una pantalla de relleno que la app contaba como monitor. La **0.8.2** excluye las pantallas no integradas con fabricante `0x756E6B6E` (`unkn`). Mientras queda la marca de desconexión, también comprueba cada dos segundos si sigue habiendo un externo real y solicita reconectar la integrada si desaparece. En la prueba física de la 0.8.2, al retirar el cable tras **Conservar**, la integrada volvió en menos de un segundo. Queda pendiente comprobar el despertar del reposo sin monitor externo.
 
 Para trabajar con la laptop abierta y ambas pantallas sin iluminación, activa **Pantallas apagadas · Mac activo** en el panel superior o en la ventana principal. Espera dos segundos sin tocar teclado/ratón para que no despierten las pantallas inmediatamente. Se utiliza `pmset displaysleepnow`, sin cambiar ajustes permanentes de energía. Una aserción `PreventUserIdleSystemSleep` evita el reposo automático del sistema mientras las pantallas están dormidas. No impide el reposo manual, cerrar la tapa ni las protecciones de batería/temperatura de macOS.
 
@@ -121,7 +125,7 @@ Los atajos usan posiciones de teclas ANSI; pueden variar en otros teclados. Las 
 
 Activa **DDC/CI** en el menú físico del monitor. La compatibilidad depende del modelo, firmware, puerto, cable y dock. Los controles no disponibles se deshabilitan u ocultan. El transporte DDC actual es para Apple Silicon; DDC en Intel sigue pendiente. Brillo nativo y gamma pueden funcionar en Intel.
 
-El brillo Apple, el transporte DDC y la desconexión de la integrada usan símbolos privados, cargados opcionalmente en ejecución. En 0.8.1 se busca `CGSConfigureDisplayEnabled` en CoreGraphics o `SLSConfigureDisplayEnabled` en SkyLight. La disponibilidad y la aceptación de una petición pueden cambiar con macOS. La app no está preparada para distribuir en la Mac App Store.
+El brillo Apple, el transporte DDC y la desconexión de la integrada usan símbolos privados, cargados opcionalmente en ejecución. Para la desconexión se busca `CGSConfigureDisplayEnabled` en CoreGraphics o `SLSConfigureDisplayEnabled` en SkyLight. La disponibilidad y la aceptación de una petición pueden cambiar con macOS. La app no está preparada para distribuir en la Mac App Store.
 
 La temperatura es una aproximación visual por atenuación de canales, sin calibración ICC. Igualar porcentajes de brillo no iguala luminancia ni nits. HDR y DisplayLink pueden limitar gamma. True Tone y Night Shift cambian la apariencia; otras apps que usan gamma pueden sobrescribir los ajustes. Para evaluar el color, evita controles de gamma simultáneos de otras apps.
 

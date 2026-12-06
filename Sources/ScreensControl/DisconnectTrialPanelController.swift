@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import ScreenCore
+import ScreenHardware
 
 @MainActor final class DisconnectTrialPanelController: NSObject {
     private static let title = "Pantalla integrada desconectada"
@@ -51,7 +52,9 @@ import ScreenCore
         let desktops = NSScreen.screens.enumerated().compactMap { index, screen -> DisconnectTrialNotice.Screen? in
             guard let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value,
                   store.demo || eligible.contains(id) else { return nil }
-            return .init(id: id, isBuiltIn: CGDisplayIsBuiltin(id) != 0,
+            let kind = DisplayKind.current(id)
+            guard kind != .placeholder else { return nil }
+            return .init(id: id, isBuiltIn: kind == .builtIn,
                          visibleFrame: screen.visibleFrame, isMain: index == 0)
         }
         // A MacBook alone can still preview the simulated external on its desktop.

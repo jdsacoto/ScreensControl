@@ -7,9 +7,22 @@ public protocol DisplayConnectionBackend {
     var isAvailable: Bool { get }
     func onlineDisplayIDs() -> [UInt32]?
     func isBuiltin(_ id: UInt32) -> Bool
+    func vendor(_ id: UInt32) -> UInt32
     func isActive(_ id: UInt32) -> Bool
     func identity(_ id: UInt32) -> UUID?
     func setEnabled(displayID: UInt32, enabled: Bool) -> Bool
+}
+
+public extension DisplayConnectionBackend {
+    func kind(_ id: UInt32) -> DisplayKind {
+        DisplayKind(isBuiltIn: isBuiltin(id), vendor: vendor(id))
+    }
+}
+
+public extension DisplayKind {
+    static func current(_ id: UInt32) -> Self {
+        Self(isBuiltIn: CGDisplayIsBuiltin(id) != 0, vendor: CGDisplayVendorNumber(id))
+    }
 }
 
 public final class CoreGraphicsConnectionBackend: DisplayConnectionBackend {
@@ -38,7 +51,9 @@ public final class CoreGraphicsConnectionBackend: DisplayConnectionBackend {
 
     public var isAvailable: Bool { configure != nil }
 
-    public func onlineDisplayIDs() -> [UInt32]? {
+    public func onlineDisplayIDs() -> [UInt32]? { Self.readOnlineDisplayIDs() }
+
+    public static func readOnlineDisplayIDs() -> [UInt32]? {
         var ids = [UInt32](repeating: 0, count: 128)
         var count: UInt32 = 0
         guard CGGetOnlineDisplayList(UInt32(ids.count), &ids, &count) == .success, Int(count) < ids.count else { return nil }
@@ -46,6 +61,7 @@ public final class CoreGraphicsConnectionBackend: DisplayConnectionBackend {
     }
 
     public func isBuiltin(_ id: UInt32) -> Bool { CGDisplayIsBuiltin(id) != 0 }
+    public func vendor(_ id: UInt32) -> UInt32 { CGDisplayVendorNumber(id) }
     public func isActive(_ id: UInt32) -> Bool { CGDisplayIsActive(id) != 0 && CGDisplayIsAsleep(id) == 0 }
     public func identity(_ id: UInt32) -> UUID? { DisplayIdentity.current(id).flatMap(UUID.init(uuidString:)) }
 
@@ -134,9 +150,11 @@ public final class DisplayConnectionController {
     public private(set) var errorMessage: String?
     public private(set) var markerReadError: String?
 
+    public static func makeDemoBackend() -> DisplayConnectionBackend { DemoConnectionBackend() }
+
     public convenience init(demo: Bool = false) {
         if demo {
-            self.init(backend: DemoConnectionBackend(), file: nil, watchdog: nil)
+            self.init(backend: Self.makeDemoBackend(), file: nil, watchdog: nil)
         } else {
             let backend = CoreGraphicsConnectionBackend()
             let watchdog = DisplayGuardProcess()
@@ -206,7 +224,7 @@ public final class DisplayConnectionController {
         guard let online = backend.onlineDisplayIDs() else { return false }
         return target.displayID != 0 && online.contains(target.displayID) &&
             backend.isBuiltin(target.displayID) && backend.identity(target.displayID) == target.identity &&
-            online.contains { eligible.contains($0) && !backend.isBuiltin($0) && backend.isActive($0) }
+            online.contains { eligible.contains($0) && backend.kind($0) == .external && backend.isActive($0) }
     }
 
     @discardableResult public func reconnect() -> Bool {
@@ -312,6 +330,7 @@ private final class DemoConnectionBackend: DisplayConnectionBackend {
     private var connected = true
     func onlineDisplayIDs() -> [UInt32]? { connected ? [1, 2] : [2] }
     func isBuiltin(_ id: UInt32) -> Bool { id == 1 }
+    func vendor(_ id: UInt32) -> UInt32 { id == 1 ? 1552 : 19501 }
     func isActive(_ id: UInt32) -> Bool { onlineDisplayIDs()?.contains(id) == true }
     func identity(_ id: UInt32) -> UUID? {
         id == 1 && connected ? DisplayConnectionController.demoBuiltInIdentity : nil

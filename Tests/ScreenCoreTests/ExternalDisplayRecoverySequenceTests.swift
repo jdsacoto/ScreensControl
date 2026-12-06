@@ -4,7 +4,7 @@ import XCTest
 final class ExternalDisplayRecoverySequenceTests: XCTestCase {
     func testBuiltInDisconnectAndReconnectDoNotAdvanceExternalRecovery() {
         func externalSnapshot(_ online: [String]) -> Set<String> {
-            Set(ExternalDisplayRecoverySequence.externalIDs(in: online) { $0 == "built-in" })
+            Set(ExternalDisplayRecoverySequence.externalIDs(in: online) { $0 == "built-in" ? .builtIn : .external })
         }
         var sequence = ExternalDisplayRecoverySequence()
         sequence.arm(connectedExternalIDs: externalSnapshot(["built-in", "external"]))
@@ -17,6 +17,23 @@ final class ExternalDisplayRecoverySequenceTests: XCTestCase {
         XCTAssertFalse(sequence.observe(connectedExternalIDs: externalSnapshot(["built-in", "external"])))
         XCTAssertFalse(sequence.observe(connectedExternalIDs: externalSnapshot(["built-in"])))
         XCTAssertTrue(sequence.observe(connectedExternalIDs: externalSnapshot(["built-in", "external"])))
+    }
+
+    func testRealMonitorReplacedBySuccessivePlaceholdersCountsTwoCycles() {
+        func snapshot(_ online: [UInt32]) -> Set<String> {
+            let external = ExternalDisplayRecoverySequence.externalIDs(in: online) { id in
+                DisplayKind(isBuiltIn: false, vendor: id == 3 ? 19501 : 1970170734)
+            }
+            return Set(external.map(String.init))
+        }
+        var sequence = ExternalDisplayRecoverySequence()
+        sequence.arm(connectedExternalIDs: snapshot([3]))
+        XCTAssertFalse(sequence.observe(connectedExternalIDs: snapshot([7])))
+        XCTAssertFalse(sequence.observe(connectedExternalIDs: snapshot([3])))
+        XCTAssertEqual(sequence.completedCycles, 1)
+        XCTAssertFalse(sequence.observe(connectedExternalIDs: snapshot([8])))
+        XCTAssertTrue(sequence.observe(connectedExternalIDs: snapshot([3])))
+        XCTAssertEqual(sequence.completedCycles, 2)
     }
 
     func testTwoCompleteCyclesTriggerRecoveryOnceAndDisarm() {

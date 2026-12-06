@@ -1,4 +1,23 @@
-# Validación de ScreensControl 0.8.1
+# Validación de ScreensControl 0.8.2
+
+## Retirada del último monitor externo en 0.8.2 (build 11)
+
+En la prueba física de la **0.8.1** en un MacBook Pro M2 Pro con macOS 27.2.1, el usuario desconectó la integrada, pulsó **Conservar** y retiró el cable del monitor. La integrada siguió desconectada y el Mac quedó sin imagen. Un observador de sólo lectura registró la notificación de cambio de pantallas y las siguientes salidas en línea.
+
+| Momento | ID | Resolución | Fabricante |
+| --- | --- | --- | --- |
+| Antes de retirar el cable | 3 | 3440 × 1440 | 19501 |
+| Primera retirada | 7 | 1920 × 1080 | 1970170734 (`unkn`) |
+| Cable reconectado | 3 | 3440 × 1440 | 19501 |
+| Segunda retirada | 8 | 1920 × 1080 | 1970170734 (`unkn`) |
+
+macOS presentó el ID 7 como una pantalla activa y no integrada. La 0.8.1 lo contó como monitor externo y omitió la reconexión. La **0.8.2** clasifica como relleno sólo una pantalla no integrada con fabricante `0x756E6B6E` (`unkn`). La resolución, el tamaño físico, el modelo y la serie quedan fuera del criterio, de modo que un monitor con otro fabricante sigue contando aunque informe datos incompletos. Con la marca de desconexión presente, la app comprueba los externos al cambiar las pantallas, al despertar y cada dos segundos. Si sólo queda relleno, solicita reconectar la integrada.
+
+El 6 de diciembre de 2026 pasaron **172 pruebas con cero fallos** en XCTest y en el ejecutor portable (5605 aserciones). Se conservaron los 161 casos anteriores. Con backend simulado, el paso del monitor 3 al relleno 7 tras **Conservar** produjo una única petición de habilitar el ID guardado de la integrada y se borró la marca. También se verificaron el despertar, la permanencia del monitor real, los dos ciclos completos y el veto de desconexión con sólo relleno. Sin notificación, el reloj simulado detectó la retirada en la siguiente comprobación de dos segundos.
+
+La compilación generó `dist/ScreensControl.app`, versión 0.8.2, build 11, con firma local verificada mediante `codesign --verify --deep --strict`. SwiftPM repitió los dos avisos ya registrados sobre `--build-system native`. El diagnóstico del bundle informó `readOnly: true`, `builtInDisconnect: true` y enumeración de CoreGraphics 0 con una lista vacía en esta sesión. Los campos por pantalla y la exclusión del relleno del sondeo de capacidades se verificaron con datos simulados.
+
+**Prueba física de 0.8.2 (6 de diciembre de 2026).** En el MacBook Pro M2 Pro con macOS 27.2.1 y el monitor externo de 3440 × 1440, el usuario desconectó la integrada con ⌃⌥⌘D, pulsó **Conservar** y retiró el cable. Un observador de sólo lectura registró la pantalla de relleno (1920 × 1080, fabricante `unkn`) y, unos 0,8 segundos después, la integrada en línea como única pantalla; la marca de desconexión quedó borrada y el guardián detenido. Al volver a enchufar el monitor quedaron las dos pantallas en línea y la integrada siguió conectada. Con la 0.8.1, la misma secuencia dejó la integrada desconectada mientras no hubo cable. Quedan pendientes el despertar del reposo sin monitor externo, la comprobación periódica sin notificación de macOS (sólo verificada con pruebas simuladas) y **Sin perfil** en el hardware real.
 
 ## Aviso de la cuenta atrás en 0.8.1 (build 10)
 

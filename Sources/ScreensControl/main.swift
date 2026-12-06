@@ -31,26 +31,32 @@ if arguments.contains("--display-guard") {
     exit(DDCWorker.runStandardIO())
 } else if arguments.contains("--diagnose") {
     // Read-only: never apply gamma, brightness or DDC writes in diagnostics.
-    let hardware = DisplayHardware()
+    let hardware = DisplayHardware(persistenceEnabled: false)
     // Avoid NSScreen here: registering an AppKit GUI process can abort when a
     // signed .app executable is run from a restricted/headless terminal session.
     var count: UInt32 = 0
-    let enumeration = CGGetOnlineDisplayList(0, nil, &count)
-    var ids = [CGDirectDisplayID](repeating: 0, count: Int(min(count, 64)))
-    if enumeration == .success && !ids.isEmpty {
+    var enumeration = CGGetOnlineDisplayList(0, nil, &count)
+    var ids: [CGDirectDisplayID] = []
+    if enumeration == .success && count > 0 {
+        ids = Array(repeating: 0, count: Int(count))
         var actual: UInt32 = 0
-        if CGGetOnlineDisplayList(UInt32(ids.count), &ids, &actual) == .success { ids = Array(ids.prefix(Int(actual))) }
-        else { ids = [] }
+        enumeration = CGGetOnlineDisplayList(count, &ids, &actual)
+        ids = enumeration == .success ? Array(ids.prefix(Int(actual))) : []
     }
     let screens: [[String: Any]] = ids.map { id in
         let builtIn = CGDisplayIsBuiltin(id) != 0
-        let probe = hardware.probe(id, builtIn: builtIn)
-        return ["id": id, "name": builtIn ? "Pantalla integrada" : "Monitor \(id)", "builtIn": builtIn,
-                "backend": probe.backend.rawValue, "brightness": probe.brightness,
-                "gamma": probe.gamma, "contrast": probe.contrast != nil,
-                "volume": probe.volume != nil, "input": probe.input != nil, "power": probe.power != nil]
+        let display = DisplayDiagnostics(id: id, builtIn: builtIn, vendor: CGDisplayVendorNumber(id),
+            model: CGDisplayModelNumber(id), serial: CGDisplaySerialNumber(id),
+            pixelWidth: CGDisplayPixelsWide(id), pixelHeight: CGDisplayPixelsHigh(id),
+            physicalSizeMM: CGDisplayScreenSize(id))
+        return display.report {
+            let probe = hardware.probe(id, builtIn: builtIn)
+            return ["backend": probe.backend.rawValue, "brightness": probe.brightness, "gamma": probe.gamma,
+                    "contrast": probe.contrast != nil, "volume": probe.volume != nil,
+                    "input": probe.input != nil, "power": probe.power != nil]
+        }
     }
-    let report: [String: Any] = ["app": "ScreensControl", "version": "0.8.1", "build": 10, "readOnly": true,
+    let report: [String: Any] = ["app": "ScreensControl", "version": "0.8.2", "build": 11, "readOnly": true,
                                 "builtInDisconnect": CoreGraphicsConnectionBackend().isAvailable,
                                 "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "displayEnumeration": enumeration.rawValue, "displays": screens]
     if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]), let text = String(data: data, encoding: .utf8) { print(text) }

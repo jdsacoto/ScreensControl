@@ -1,8 +1,8 @@
-# Instalar ScreensControl 0.8.1
+# Instalar ScreensControl
 
 La versión 0.8.1 está publicada como `ScreensControl-0.8.1-AppleSilicon.dmg` en la [release privada v0.8.1](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.1) y se instala sin compilar. Las versiones anteriores siguen disponibles en las releases. Necesitas una cuenta de GitHub con acceso al repositorio. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
 
-El [repositorio jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl) también conserva las fuentes, los scripts, las pruebas y la documentación para reconstruir la app cuando quieras.
+Para usar la corrección de la reconexión de la integrada de **0.8.2 (build 11)**, compila desde sus fuentes hasta que se publique el DMG de esa versión. El repositorio también conserva los scripts, las pruebas y la documentación. [Repositorio jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl)
 
 ## Instalar desde el DMG
 
@@ -44,7 +44,7 @@ La compilación requiere Command Line Tools de Apple con Swift 5.9 o posterior, 
 xcode-select --install
 ```
 
-Para compilar 0.8.1, ejecuta el siguiente comando desde la carpeta del proyecto.
+Para compilar 0.8.2, ejecuta el siguiente comando desde la carpeta del proyecto.
 
 ```sh
 bash scripts/build-app.sh

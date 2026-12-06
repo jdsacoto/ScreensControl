@@ -1,5 +1,6 @@
 import CoreGraphics
 import Darwin
+import ScreenCore
 
 /// DisplayServices is a private system framework: resolve symbols at runtime and
 /// fail closed if Apple changes it. No entitlement, root helper or injection.
@@ -27,7 +28,7 @@ public final class NativeBrightness {
     }
 
     public func write(_ displayID: UInt32, value: Double) -> Bool {
-        guard value.isFinite, let setValue else { return false }
+        guard value.isFinite, let setValue, DisplayKind.current(displayID) != .placeholder else { return false }
         return setValue(displayID, Float(min(1, max(0, value)))) == 0
     }
 }

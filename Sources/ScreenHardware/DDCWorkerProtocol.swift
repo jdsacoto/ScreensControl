@@ -71,7 +71,7 @@ public enum DDCWorker {
     /// and is never used recursively by the direct controller it creates.
     public static func runStandardIO() -> Int32 {
         guard let input = readBoundedStandardInput(),
-              let output = handle(input, identity: DisplayIdentity.current, perform: { request in
+              let output = handle(input, identity: DisplayIdentity.controllable, perform: { request in
                   let direct = DDCController(direct: true, expectedIdentity: request.identity)
                   switch request.operation {
                   case .supports:

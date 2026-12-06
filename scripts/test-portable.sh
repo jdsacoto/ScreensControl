@@ -35,7 +35,7 @@ swiftc -swift-version 5 -module-cache-path "$test_cache" -enable-testing \
     -emit-module-path "$test_work/ScreensControl.swiftmodule" \
     -I "$test_work" -L "$test_work" -lScreenCore -lScreenHardware \
     -Xlinker -install_name -Xlinker '@rpath/libScreensControl.dylib' \
-    "$store_dir"/{DisplayStore,HardwareSession,DisplaySleepController,BlackoutController,BrightnessRecoveryKeyMonitor,ControlTrace}.swift \
+    "$store_dir"/{DisplayDiagnostics,DisplayStore,HardwareSession,DisplaySleepController,BlackoutController,BrightnessRecoveryKeyMonitor,ControlTrace}.swift \
     -o "$test_work/libScreensControl.dylib"
 
 python3 - "$project_dir" "$test_work/main.swift" <<'PY'

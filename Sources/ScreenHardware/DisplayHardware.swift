@@ -221,13 +221,14 @@ public final class DisplayHardware {
     public func emergencyRecover(_ targets: [EmergencyDisplayTarget]) -> Bool {
         // Native brightness and color are restored before any potentially slow
         // DDC operation. Recovery remains possible when persistence is unavailable.
-        gamma.resetToSystemProfile()
-        var success = true
+        let profileRestored = gamma.resetToSystemProfile()
+        var success = profileRestored || !targets.isEmpty
         var valid: [EmergencyDisplayTarget] = []
         for target in targets {
             guard DisplayIdentity.current(target.id) == target.identity,
                   adoptCurrentIdentity(target.id) else { success = false; continue }
-            if gamma.isVisiblyUsable(target.id) {
+            let restored = profileRestored || (gamma.hasOriginal(identity: target.identity) && gamma.restore(target.id))
+            if restored && gamma.isVisiblyUsable(target.id) {
                 _ = recovery.finishVisibilityOverride(identity: target.identity, component: .gamma)
             } else { success = false }
             valid.append(target)
@@ -262,7 +263,7 @@ public final class DisplayHardware {
     /// but remains blocked until the user explicitly discards the saved record.
     public func recoverPending(includeDisruptiveChanges: Bool = false) -> Bool {
         guard recovery.pending != nil else { return true }
-        gamma.resetToSystemProfile()
+        let profileRestored = gamma.resetToSystemProfile()
         let online = onlineDisplaysByIdentity()
         let overrideCurrentBaseline = recovery.previous == nil
         var success = makeNativeDisplaysVisible(online, overrideCurrentBaseline: overrideCurrentBaseline)
@@ -279,7 +280,8 @@ public final class DisplayHardware {
             let identity = previous.displays[index].identity.uuidString
             guard let id = online[identity], adoptCurrentIdentity(id) else { success = false; continue }
             success = restoreRecordedSnapshot(&previous.displays[index], id: id, ensureVisible: true,
-                                              includeDisruptiveChanges: includeDisruptiveChanges) && success
+                                              includeDisruptiveChanges: includeDisruptiveChanges,
+                                              profileRestored: profileRestored) && success
         }
         previous.displays.removeAll(where: \.isEmpty)
         let persisted = recovery.replacePrevious(previous)
@@ -298,16 +300,20 @@ public final class DisplayHardware {
     }
 
     private func restoreRecordedSnapshot(_ snapshot: inout RecoveryDisplaySnapshot, id: UInt32,
-                                         ensureVisible: Bool, includeDisruptiveChanges: Bool) -> Bool {
+                                         ensureVisible: Bool, includeDisruptiveChanges: Bool,
+                                         profileRestored: Bool = false) -> Bool {
         guard DisplayIdentity.current(id) == snapshot.identity.uuidString, validateIdentity(id) else { return false }
         var success = true
         if snapshot.gammaModified {
-            if ensureVisible {
-                if gamma.isVisiblyUsable(id) { snapshot.gammaModified = false } else { success = false }
+            let restored: Bool
+            if profileRestored {
+                restored = true
+            } else if gamma.hasOriginal(identity: snapshot.identity.uuidString) {
+                restored = gamma.restore(id)
             } else {
-                if !gamma.hasOriginal(identity: snapshot.identity.uuidString) { gamma.resetToSystemProfile() }
-                if gamma.restore(id) && gamma.isVisiblyUsable(id) { snapshot.gammaModified = false } else { success = false }
+                restored = !ensureVisible && gamma.resetToSystemProfile()
             }
+            if restored && gamma.isVisiblyUsable(id) { snapshot.gammaModified = false } else { success = false }
         }
         if let brightness = snapshot.brightness, brightness.kind == .apple {
             if writeBrightness(id, backend: .apple, value: ensureVisible ? (RecoveryVisibilityPolicy.brightness(brightness.value) ?? 0.5) : brightness.value) {
@@ -363,7 +369,7 @@ public final class DisplayHardware {
 
     private func makeExternalDisplaysVisible(_ online: [String: UInt32], overrideCurrentBaseline: Bool = false) -> Bool {
         var success = true
-        for (identity, id) in online where CGDisplayIsBuiltin(id) == 0 && native.read(id) == nil {
+        for (identity, id) in online where DisplayKind.current(id) == .external && native.read(id) == nil {
             guard DisplayIdentity.current(id) == identity, adoptCurrentIdentity(id), ddc.supports(displayID: id) else { continue }
             guard let value = readBrightness(id, backend: .ddc) else { success = false; continue }
             if overrideCurrentBaseline {
@@ -376,11 +382,9 @@ public final class DisplayHardware {
     /// Reject duplicate UUIDs rather than choosing an arbitrary panel. The map
     /// is reconstructed for each explicit recovery, so hotplug IDs are not replayed.
     private func onlineDisplaysByIdentity() -> [String: UInt32] {
-        var ids = [CGDirectDisplayID](repeating: 0, count: RecoveryJournalDocument.maximumDisplays)
-        var count: UInt32 = 0
-        guard CGGetOnlineDisplayList(UInt32(ids.count), &ids, &count) == .success else { return [:] }
-        let discovered = ids.prefix(min(Int(count), ids.count)).compactMap { id -> (UInt32, String)? in
-            guard let identity = DisplayIdentity.current(id), !isDisconnected(id, identity: identity) else { return nil }
+        guard let ids = CoreGraphicsConnectionBackend.readOnlineDisplayIDs() else { return [:] }
+        let discovered = ids.compactMap { id -> (UInt32, String)? in
+            guard let identity = DisplayIdentity.controllable(id), !isDisconnected(id, identity: identity) else { return nil }
             return (id, identity)
         }
         return Self.uniqueRecoveryRoutes(discovered)
@@ -448,7 +452,7 @@ public final class DisplayHardware {
 
     /// Read-only probing may adopt a new panel, after discarding old snapshots.
     private func adoptCurrentIdentity(_ id: UInt32) -> Bool {
-        guard let current = DisplayIdentity.current(id), !isDisconnected(id, identity: current) else { return false }
+        guard let current = DisplayIdentity.controllable(id), !isDisconnected(id, identity: current) else { return false }
         if let previous = identities[id], previous != current { discardSnapshots(id) }
         identities[id] = current
         return true
@@ -457,7 +461,7 @@ public final class DisplayHardware {
     /// A changed UUID rejects the in-flight write/restore. Only a later probe or
     /// fresh action can adopt the replacement; an offline snapshot is retained.
     private func validateIdentity(_ id: UInt32) -> Bool {
-        let current = DisplayIdentity.current(id)
+        let current = DisplayIdentity.controllable(id)
         guard !isDisconnected(id, identity: current) else { return false }
         guard let expected = identities[id] else {
             guard let current else { return false }

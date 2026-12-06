@@ -1,7 +1,22 @@
 import XCTest
+import ScreenCore
 @testable import ScreenHardware
 
 final class GammaRecoverySafetyTests: XCTestCase {
+    func testGlobalColorResetRequiresOnlineDisplaysWithoutPlaceholders() {
+        var online: [DisplayKind]?
+        var resets = 0
+        let gamma = GammaController(onlineKinds: { online }, restoreColorSync: { resets += 1 })
+        for kinds: [DisplayKind]? in [nil, [], [.placeholder], [.external, .placeholder]] {
+            online = kinds
+            XCTAssertFalse(gamma.resetToSystemProfile())
+        }
+        XCTAssertEqual(resets, 0)
+        online = [.builtIn, .external]
+        XCTAssertTrue(gamma.resetToSystemProfile())
+        XCTAssertEqual(resets, 1)
+    }
+
     func testSafeOriginalRequiresFiniteVisibleChannels() {
         XCTAssertTrue(GammaController.isSafeOriginal(red: [0, 0.5, 1], green: [0, 0.4, 0.8], blue: [0, 0.3, 0.6]))
         XCTAssertFalse(GammaController.isSafeOriginal(red: [0, 0], green: [0, 0], blue: [0, 0]))

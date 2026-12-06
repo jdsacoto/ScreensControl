@@ -2,6 +2,7 @@ import CoreGraphics
 import Darwin
 import Foundation
 import IOKit
+import ScreenCore
 
 // The IOAVService transport and framebuffer association are adapted from m1ddc:
 // https://github.com/waydabber/m1ddc (MIT, Copyright (c) 2021 waydabber).
@@ -83,7 +84,7 @@ public final class DDCController {
     /// before enabling a control; an I/O route alone does not imply VCP support.
     public func supports(displayID: UInt32) -> Bool {
         if let worker {
-            guard let identity = DisplayIdentity.current(displayID) else { return false }
+            guard let identity = DisplayIdentity.controllable(displayID) else { return false }
             return worker.request(.supports, displayID: displayID, identity: identity)?.success == true
         }
         if let expectedIdentity, DisplayIdentity.current(displayID) != expectedIdentity { return false }
@@ -92,7 +93,7 @@ public final class DDCController {
 
     public func read(displayID: UInt32, code: UInt8) -> DDCValue? {
         if let worker {
-            guard let identity = DisplayIdentity.current(displayID),
+            guard let identity = DisplayIdentity.controllable(displayID),
                   let reply = worker.request(.read, displayID: displayID, identity: identity, code: code),
                   reply.success else { return nil }
             return reply.value
@@ -124,15 +125,15 @@ public final class DDCController {
     /// those commands success means accepted for sending, not verified or awake.
     public func write(displayID: UInt32, code: UInt8, value: UInt16) -> Bool {
         if let worker {
-            guard let identity = DisplayIdentity.current(displayID) else { return false }
+            guard let identity = DisplayIdentity.controllable(displayID) else { return false }
             return worker.request(.write, displayID: displayID, identity: identity, code: code, value: value)?.success == true
         }
         guard let identity = DisplayIdentity.current(displayID), expectedIdentity == nil || identity == expectedIdentity,
               let transport = transport(for: displayID), let writeI2C else { return false }
         var request = Self.writeRequest(code: code, value: value)
         for _ in 0..<Self.writeCycleCount(code: code) {
-            guard DisplayIdentity.current(displayID) == identity else { return false }
             usleep(10_000)
+            guard DisplayIdentity.controllable(displayID) == identity else { return false }
             let result = request.withUnsafeMutableBytes {
                 writeI2C(transport.service, transport.address, 0x51, $0.baseAddress!, UInt32($0.count))
             }
@@ -191,7 +192,7 @@ public final class DDCController {
 
     private func transport(for displayID: UInt32) -> Transport? {
         #if arch(arm64)
-        guard CGDisplayIsBuiltin(displayID) == 0, CGDisplayIsOnline(displayID) != 0,
+        guard DisplayKind.current(displayID) == .external, CGDisplayIsOnline(displayID) != 0,
               let createInfo, let createService, readI2C != nil, writeI2C != nil,
               let info = createInfo(displayID)?.takeRetainedValue() as NSDictionary?,
               let location = info["IODisplayLocation"] as? String else { return nil }
@@ -293,6 +294,12 @@ public enum DisplayIdentity {
               let uuid = createUUID(id)?.takeRetainedValue(),
               let string = CFUUIDCreateString(nil, uuid) else { return nil }
         return string as String
+    }
+
+    /// A virtual fallback can have a UUID and may reuse a former display handle.
+    static func controllable(_ id: UInt32) -> String? {
+        guard DisplayKind.current(id) != .placeholder else { return nil }
+        return current(id)
     }
 
     static func compare(expected: String, current: String?) -> Comparison {
