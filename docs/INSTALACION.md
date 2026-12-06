@@ -1,8 +1,6 @@
 # Instalar ScreensControl 0.8.1
 
-Hasta que se publique la versión 0.8.1 (build 10), se compila desde fuentes siguiendo los pasos de esta guía.
-
-La versión 0.8.0 está publicada como `ScreensControl-0.8.0-AppleSilicon.dmg` en la [release privada v0.8.0](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.0) y se instala sin compilar. Las versiones anteriores siguen disponibles en las releases. Necesitas una cuenta de GitHub con acceso al repositorio. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
+La versión 0.8.1 está publicada como `ScreensControl-0.8.1-AppleSilicon.dmg` en la [release privada v0.8.1](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.1) y se instala sin compilar. Las versiones anteriores siguen disponibles en las releases. Necesitas una cuenta de GitHub con acceso al repositorio. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
 
 El [repositorio jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl) también conserva las fuentes, los scripts, las pruebas y la documentación para reconstruir la app cuando quieras.
 
