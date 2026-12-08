@@ -20,9 +20,12 @@ public struct DisconnectTrialNotice {
     public let countdownText: String
 
     /// Receives the currently visible screens in AppKit's bottom-left coordinate system.
-    public static func presentation(disconnectTrialSeconds: Int?, screens: [Screen]) -> Self? {
+    /// With the built-in panel disabled only an external can show the notice.
+    /// With an external monitor disabled, the built-in panel may show it too.
+    public static func presentation(disconnectTrialSeconds: Int?, screens: [Screen],
+                                    allowBuiltIn: Bool = false) -> Self? {
         guard let seconds = disconnectTrialSeconds else { return nil }
-        let externals = screens.filter { !$0.isBuiltIn && !$0.visibleFrame.isEmpty }
+        let externals = screens.filter { (allowBuiltIn || !$0.isBuiltIn) && !$0.visibleFrame.isEmpty }
         guard let screen = externals.first(where: \.isMain) ?? externals.first else { return nil }
 
         let available = screen.visibleFrame

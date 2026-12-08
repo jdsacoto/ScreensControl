@@ -114,4 +114,23 @@ final class BuiltInDisconnectPolicyTests: XCTestCase {
         trial.begin()
         XCTAssertEqual(trial.secondsRemaining, 15)
     }
+
+    func testExternalMonitorNeedsAnotherVisibleDisplayAndUnblockedControls() {
+        let visible = BuiltInDisconnectPolicy.External(online: true, active: true, blackedOut: false, suspended: false)
+        let black = BuiltInDisconnectPolicy.External(online: true, active: true, blackedOut: true, suspended: false)
+        func reason(external: Bool = true, available: Bool = true, remaining: [BuiltInDisconnectPolicy.External] = [visible],
+                    asleep: Bool = false, blocked: Bool = false, recovery: Bool = false, closing: Bool = false) -> String? {
+            BuiltInDisconnectPolicy.externalBlockedReason(isExternal: external, isAvailable: available, remaining: remaining,
+                displaysAsleep: asleep, controlsBlocked: blocked, recoveryPending: recovery, shuttingDown: closing)
+        }
+        XCTAssertNil(reason())
+        XCTAssertNotNil(reason(external: false))
+        XCTAssertNotNil(reason(available: false))
+        XCTAssertNotNil(reason(remaining: []))
+        XCTAssertNotNil(reason(remaining: [black]))
+        XCTAssertNotNil(reason(asleep: true))
+        XCTAssertNotNil(reason(blocked: true))
+        XCTAssertNotNil(reason(recovery: true))
+        XCTAssertNotNil(reason(closing: true))
+    }
 }

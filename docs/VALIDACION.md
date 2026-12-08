@@ -1,4 +1,20 @@
-# Validación de ScreensControl 0.8.2
+# Validación de ScreensControl 0.8.3
+
+## Funciones nuevas de 0.8.3 (build 12)
+
+Verificado el 6 de diciembre de 2026 sin tocar pantallas reales:
+
+- `swift test --disable-sandbox`: todas las pruebas pasan. `bash scripts/test-portable.sh`: 195 pruebas, 5811 aserciones, 0 fallos.
+- Controlador con pantallas simuladas: desconexión y reconexión de un monitor externo con la integrada presente; rechazo si falta su identidad, si la otra pantalla no está activa o si es una pantalla de relleno; marca versión 2 y lectura intacta de la versión 1; «olvidar» sólo para marcas de monitor externo y sin escribir en pantallas.
+- Guardián: el cuarto argumento `external` selecciona un monitor externo; cualquier otro valor sale con error antes de tocar nada.
+- Estado de la app: una sola pantalla desconectada a la vez; al cerrar la tapa simulada el monitor vuelve en la siguiente comprobación; tres desconexiones seguidas no cuentan como ciclos de cable; el encendido con teclado/ratón sólo actúa con la opción activa, tras una pausa y fuera de la cuenta atrás.
+- Tapa cerrada: reglas de corte por batería y temperatura, lectura de `SleepDisabled` y construcción de la orden con privilegios, que rechaza rutas con caracteres peligrosos. El AppleScript se compiló con `osacompile` sin ejecutarlo.
+- `bash scripts/build-app.sh` generó `dist/ScreensControl.app` 0.8.3 (build 12) con firma verificada; `--diagnose` informó `readOnly: true` y `builtInDisconnect: true`.
+- El panel en pestañas y la ventana principal se revisaron con capturas en modo demostración.
+
+**Prueba física de la desconexión del monitor externo (6 de diciembre de 2026): fallida.** Con la 0.8.3 instalada, el usuario desconectó el Samsung LC34G55T. El monitor se apagó y no volvió a dar imagen con el atajo, ni al quitar y poner el cable, ni al apagarlo y encenderlo con su botón. Volvió al desenchufar su fuente de alimentación. Después, macOS mostraba las dos pantallas en línea, sin marca de desconexión ni guardián. No hay registro que distinga si macOS reactivó la salida y el monitor no despertó, o si la salida siguió desactivada. La función queda desactivada en la app (`allowExternalDisconnect` es `false`; una prueba lo comprueba) y, con ella, el atajo ⌃⌥⌘E y el encendido con teclado o ratón.
+
+**Pendiente en hardware real:** todo el modo de tapa cerrada, que necesita la contraseña de administrador (activación, vuelta al reposo al apagar o salir, cortes por batería y temperatura).
 
 ## Retirada del último monitor externo en 0.8.2 (build 11)
 

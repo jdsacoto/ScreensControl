@@ -6,7 +6,9 @@ import ScreenCore
 struct QuickControlsView: View {
     @EnvironmentObject var store: DisplayStore
     @EnvironmentObject var loginItem: LoginItemController
+    @EnvironmentObject var lidAwake: LidAwakeController
     @StateObject private var ui = QuickControlsState()
+    @AppStorage("quickControlsTab") private var tab = QuickTab.image
     let openApp: () -> Void
     let quitApp: () -> Void
 
@@ -18,26 +20,17 @@ struct QuickControlsView: View {
         VStack(spacing: 0) {
             header
             SafetyNoticesView().padding(.horizontal, 18)
+            tabBar
             ScrollView {
-                VStack(alignment: .leading, spacing: 17) {
+                VStack(alignment: .leading, spacing: 14) {
                     if store.demo {
                         Label("Demostración · sin cambios en tus pantallas", systemImage: "play.rectangle")
                             .font(.system(size: 10)).foregroundStyle(amber)
                     }
-                    globalPower.disabled(store.loading || store.controlsBlocked)
-                    if let display = store.selected {
-                        displaySelector(display)
-                        if display.builtIn { BuiltInDisconnectControl(display: display).quickCard() }
-                        Group {
-                            power(display)
-                            brightness(display)
-                            color(display)
-                            if display.contrast != nil || display.volume != nil { hardware(display) }
-                            profiles(display)
-                        }.disabled(store.loading || store.controlsBlocked || display.disconnected)
-                        synchronization.disabled(store.loading || store.controlsBlocked)
-                    } else {
-                        emptyState.disabled(store.loading || store.controlsBlocked)
+                    switch tab {
+                    case .image: imageTab
+                    case .power: powerTab
+                    case .more: moreTab
                     }
                     if let error = store.error {
                         HStack(alignment: .top, spacing: 8) {
@@ -73,12 +66,176 @@ struct QuickControlsView: View {
         }
     }
 
+    // MARK: Tabs
+
+    private var tabBar: some View {
+        HStack(spacing: 6) {
+            ForEach(QuickTab.allCases, id: \.self) { item in
+                Button { tab = item } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: item.symbol).font(.system(size: 14))
+                        Text(item.title).font(.system(size: 10, weight: .medium))
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .foregroundStyle(tab == item ? amber : secondary)
+                    .background(tab == item ? amber.opacity(0.1) : Color.white.opacity(0.03),
+                                in: RoundedRectangle(cornerRadius: 9))
+                    .contentShape(RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.title)
+                .accessibilityAddTraits(tab == item ? .isSelected : [])
+                .help(item.help)
+            }
+        }
+        .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 2)
+    }
+
+    /// Brightness, color and profiles of one screen.
+    @ViewBuilder private var imageTab: some View {
+        if let display = store.selected {
+            displaySelector(display)
+            Group {
+                brightness(display)
+                color(display)
+                if display.contrast != nil || display.volume != nil { hardware(display) }
+                profiles(display)
+            }.disabled(store.loading || store.controlsBlocked || display.disconnected)
+            synchronization.disabled(store.loading || store.controlsBlocked)
+        } else {
+            emptyState.disabled(store.loading || store.controlsBlocked)
+        }
+    }
+
+    /// Every way of turning screens off, from all of them to a single one.
+    @ViewBuilder private var powerTab: some View {
+        sectionTitle("TODAS LAS PANTALLAS")
+        allDisplaysPower.disabled(store.loading || store.controlsBlocked)
+        sectionTitle("UNA SOLA PANTALLA")
+        if store.displays.isEmpty {
+            Text("No hay pantallas disponibles.").font(.system(size: 10)).foregroundStyle(secondary)
+        }
+        ForEach(store.displays) { display in displayPower(display) }
+        sectionTitle("TAPA CERRADA")
+        LidAwakeControl().quickCard()
+    }
+
+    /// Recovery, start at login and the list of shortcuts.
+    @ViewBuilder private var moreTab: some View {
+        sectionTitle("SI TE QUEDAS SIN IMAGEN")
+        recovery.quickCard()
+        sectionTitle("MONITORES")
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "display").font(.system(size: 12)).foregroundStyle(amber)
+            Text(store.externalMonitorSummary).font(.system(size: 10)).foregroundStyle(.white.opacity(0.8))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }.quickCard()
+        sectionTitle("INICIO")
+        loginItemControls.quickCard()
+        sectionTitle("ATAJOS")
+        VStack(alignment: .leading, spacing: 7) {
+            shortcut("⌃⌥⌘R", "Recuperar la imagen")
+            shortcut("⌃⌥⌘D", "Desconectar o reconectar la integrada")
+            if store.allowExternalDisconnect { shortcut("⌃⌥⌘E", "Desconectar o reconectar el monitor externo") }
+            shortcut("⌃⌥⌘ − / +", "Brillo de la pantalla bajo el cursor")
+        }.quickCard()
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text).font(.system(size: 8, weight: .medium, design: .monospaced))
+            .tracking(1.3).foregroundStyle(amber).padding(.top, 4)
+    }
+
+    private func shortcut(_ keys: String, _ text: String) -> some View {
+        HStack(spacing: 10) {
+            Text(keys).font(.system(size: 10, design: .monospaced)).foregroundStyle(amber)
+                .frame(width: 78, alignment: .leading)
+            Text(text).font(.system(size: 10)).foregroundStyle(.white.opacity(0.8))
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var allDisplaysPower: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Apagar pantallas · Mac activo", isOn: Binding(
+                get: { store.displaysSleepEnabled },
+                set: { store.setDisplaysSleepEnabled($0) }
+            ))
+            .toggleStyle(.switch).controlSize(.small).font(.system(size: 12, weight: .medium))
+            .disabled(store.loading || store.controlsBlocked)
+            .accessibilityLabel("Apagar todas las pantallas y mantener el Mac activo")
+            Text("Se apagan en 2 s y el Mac sigue trabajando. Vuelven con una tecla, el trackpad o el ratón.")
+                .font(.system(size: 9)).foregroundStyle(secondary).fixedSize(horizontal: false, vertical: true)
+            Button("¿Te pide la contraseña al volver? Cámbialo en Ajustes…") { store.openLockScreenSettings() }
+                .buttonStyle(.link).font(.system(size: 9))
+                .help("Abre Ajustes del Sistema → Pantalla de bloqueo. La app no cambia ese ajuste.")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(13)
+        .background(amber.opacity(0.06), in: RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(amber.opacity(0.14), lineWidth: 1))
+    }
+
+    /// One card per screen. Every switch reads the same way: on means off.
+    private func displayPower(_ display: DisplayItem) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: display.builtIn ? "laptopcomputer" : "display").foregroundStyle(amber)
+                Text(display.name).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 0)
+                Text(display.builtIn ? "⌃⌥⌘D" : (store.allowExternalDisconnect ? "⌃⌥⌘E" : "")).font(.system(size: 9, design: .monospaced)).foregroundStyle(secondary)
+            }
+            if display.builtIn || display.disconnected || store.allowExternalDisconnect {
+                DisconnectControl(display: display)
+            }
+            if !display.disconnected {
+                if display.builtIn || store.allowExternalDisconnect { Divider().overlay(Color.white.opacity(0.035)) }
+                Toggle("Poner en negro", isOn: Binding(
+                    get: { isCurrent(display) && current(display).blackedOut },
+                    set: { black in
+                        guard isCurrent(display) else { return }
+                        store.setScreenEnabled(id: display.id, identity: display.stableID, enabled: !black)
+                    }
+                ))
+                .toggleStyle(.switch).controlSize(.mini).font(.system(size: 11))
+                .disabled(store.loading || store.restoring || store.controlsBlocked || display.suspended)
+                .accessibilityLabel("Poner en negro \(display.name)")
+                Text(display.suspended ? "Enciende el monitor con su botón físico y vuelve a detectar." :
+                     (display.blackoutHasTimeout || (store.visibleCount <= 1 && !display.blackedOut)
+                      ? "Solo oculta el contenido; la luz sigue encendida. Vuelve en 60 s, con un clic o Escape."
+                      : "Solo oculta el contenido; la luz sigue encendida. Vuelve con un clic o Escape."))
+                    .font(.system(size: 9)).foregroundStyle(secondary).fixedSize(horizontal: false, vertical: true)
+                if display.powerSupported && !display.builtIn {
+                    HStack {
+                        Text("Apagado físico por DDC").font(.system(size: 10)).foregroundStyle(secondary)
+                        Spacer(minLength: 0)
+                        Button("Suspender…") { ui.pendingPower = (display.id, display.stableID) }
+                            .font(.system(size: 10))
+                            .disabled(display.suspended || display.blackedOut || store.visibleCount < 2 || store.loading || store.restoring || store.controlsBlocked)
+                    }
+                }
+            }
+        }.quickCard()
+    }
+
+    private var recovery: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Pulsa ⌃⌥⌘R, o desenchufa y enchufa el monitor externo dos veces.", systemImage: "arrow.uturn.backward")
+                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+            if store.recoveryCycles > 0 {
+                Text("Recuperación por monitor externo: \(store.recoveryCycles) de 2 ciclos").font(.system(size: 9)).foregroundStyle(amber)
+            }
+            brightnessRecoveryControls()
+        }
+    }
+
     private var header: some View {
         HStack(spacing: 10) {
             Image(systemName: "sun.max.fill").font(.system(size: 20)).foregroundStyle(amber)
             VStack(alignment: .leading, spacing: 3) {
                 Text("ScreensControl").font(.system(size: 14, weight: .semibold))
-                Text("CONTROLES RÁPIDOS").font(.system(size: 8, weight: .medium, design: .monospaced))
+                Text(tab.subtitle).font(.system(size: 8, weight: .medium, design: .monospaced))
                     .tracking(1.5).foregroundStyle(secondary)
             }
             Spacer()
@@ -115,42 +272,10 @@ struct QuickControlsView: View {
                     Text("·")
                     Text(display.resolution)
                     if display.suspended { Text("· Suspendido").foregroundStyle(amber) }
-                    else if display.blackedOut { Text("· Pantalla negra").foregroundStyle(amber) }
+                    else if display.blackedOut { Text("· En negro").foregroundStyle(amber) }
                 }.font(.system(size: 9)).foregroundStyle(secondary)
             }
         }
-    }
-
-    private var globalPower: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("CONTROLES GLOBALES").font(.system(size: 8, weight: .medium, design: .monospaced))
-                .tracking(1.3).foregroundStyle(amber)
-            Toggle("Pantallas apagadas · Mac activo", isOn: Binding(
-                get: { store.displaysSleepEnabled },
-                set: { store.setDisplaysSleepEnabled($0) }
-            ))
-            .toggleStyle(.switch).controlSize(.small).font(.system(size: 11, weight: .medium))
-            .disabled(store.loading || store.controlsBlocked)
-            .accessibilityLabel("Apagar todas las pantallas y mantener el Mac activo")
-            Text("Apaga la iluminación en 2 s y mantiene el Mac trabajando. Para recuperar: teclado/ratón o desconectar y reconectar el monitor externo dos veces.")
-                .font(.system(size: 9)).foregroundStyle(secondary).fixedSize(horizontal: false, vertical: true)
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "display").font(.system(size: 12)).foregroundStyle(amber)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(store.externalMonitorNames.count > 1 ? "Monitores externos" : "Monitor externo")
-                        .font(.system(size: 9)).foregroundStyle(secondary)
-                    Text(store.externalMonitorSummary).font(.system(size: 10)).foregroundStyle(.white.opacity(0.8))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if store.recoveryCycles > 0 {
-                Text("Recuperación por monitor externo: \(store.recoveryCycles) de 2 ciclos").font(.system(size: 9)).foregroundStyle(amber)
-            }
-            brightnessRecoveryControls()
-        }
-        .padding(13)
-        .background(amber.opacity(0.06), in: RoundedRectangle(cornerRadius: 11))
-        .overlay(RoundedRectangle(cornerRadius: 11).stroke(amber.opacity(0.14), lineWidth: 1))
     }
 
     private func brightnessRecoveryControls() -> some View {
@@ -165,7 +290,7 @@ struct QuickControlsView: View {
                     Button("Activar tecla de recuperación") { store.enableBrightnessRecovery() }
                     Button("Permiso de teclado") { store.openBrightnessRecoverySettings() }
                         .buttonStyle(.link)
-                }.font(.system(size: 9))
+                }.font(.system(size: 9)).controlSize(.small)
                 Text("macOS requiere Monitorización de entrada. Sólo se observa la tecla de brillo.")
                     .font(.system(size: 9)).foregroundStyle(secondary).fixedSize(horizontal: false, vertical: true)
             } else if store.brightnessRecoveryStatus == .unavailable {
@@ -293,45 +418,9 @@ struct QuickControlsView: View {
                 Label("Sincronizar brillo", systemImage: "link").font(.system(size: 11))
             }
             .toggleStyle(.switch).controlSize(.small).disabled(!store.hasSyncSource)
-            Text(store.displays.contains(where: \.disconnected) ? "La sincronización está en pausa mientras la integrada está desconectada." :
+            Text(store.displays.contains(where: { $0.disconnected && $0.builtIn }) ? "La sincronización está en pausa mientras la integrada está desconectada." :
                  (store.hasSyncSource ? "Los externos siguen el porcentaje del MacBook." : "Necesita una pantalla integrada con brillo nativo."))
                 .font(.system(size: 9)).foregroundStyle(secondary)
-        }.quickCard()
-    }
-
-    private func power(_ display: DisplayItem) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle("Mostrar imagen", isOn: Binding(
-                get: {
-                    guard isCurrent(display) else { return false }
-                    let currentDisplay = current(display)
-                    return !currentDisplay.blackedOut && !currentDisplay.suspended && !currentDisplay.disconnected
-                },
-                set: { enabled in
-                    guard isCurrent(display) else { return }
-                    store.setScreenEnabled(id: display.id, identity: display.stableID, enabled: enabled)
-                }
-            ))
-            .toggleStyle(.switch).controlSize(.small).font(.system(size: 12, weight: .medium))
-            .disabled(store.loading || store.restoring || display.suspended)
-            .accessibilityLabel("Mostrar imagen en \(display.name)")
-            Text("Modo negro: sólo oculta el contenido, no apaga la iluminación.")
-                .font(.system(size: 9)).foregroundStyle(secondary)
-            if !display.disconnected {
-                Text(display.suspended ? "Enciende el monitor con su botón físico y vuelve a detectar." :
-                     (display.blackoutHasTimeout || (store.visibleCount <= 1 && !display.blackedOut) ? "Se reactivará en 60 s; clic o Escape para volver." : "Se mantiene hasta reactivarla; clic, Escape o ⌃⌥⌘R para volver."))
-                    .font(.system(size: 9)).foregroundStyle(secondary)
-            }
-            if display.powerSupported && !display.builtIn {
-                Divider().overlay(Color.white.opacity(0.035))
-                HStack {
-                    Text("Apagado físico DDC").font(.system(size: 10)).foregroundStyle(secondary)
-                    Spacer(minLength: 0)
-                    Button("Suspender DDC") { ui.pendingPower = (display.id, display.stableID) }
-                        .font(.system(size: 10))
-                        .disabled(display.suspended || display.blackedOut || store.visibleCount < 2 || store.loading || store.restoring)
-                }
-            }
         }.quickCard()
     }
 
@@ -346,9 +435,7 @@ struct QuickControlsView: View {
     }
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            loginItemControls
-            Divider().overlay(Color.white.opacity(0.035))
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 if store.loading || store.restoring { ProgressView().controlSize(.mini) }
                 Text(store.status).font(.system(size: 9)).foregroundStyle(secondary).lineLimit(2)
@@ -429,6 +516,39 @@ struct QuickControlsView: View {
     }
 }
 
+private enum QuickTab: String, CaseIterable {
+    case image, power, more
+
+    var title: String {
+        switch self {
+        case .image: return "Imagen"
+        case .power: return "Apagar"
+        case .more: return "Más"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .image: return "sun.max"
+        case .power: return "power"
+        case .more: return "ellipsis.circle"
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .image: return "BRILLO, COLOR Y PERFILES"
+        case .power: return "APAGAR Y DESCONECTAR"
+        case .more: return "RECUPERACIÓN, INICIO Y ATAJOS"
+        }
+    }
+    var help: String {
+        switch self {
+        case .image: return "Brillo, color y perfiles de cada pantalla"
+        case .power: return "Apagar todas las pantallas, desconectar una o trabajar con la tapa cerrada"
+        case .more: return "Recuperar la imagen, abrir al iniciar sesión y atajos"
+        }
+    }
+}
+
 private final class QuickControlsState: ObservableObject {
     @Published var rgbExpanded = false
     @Published var pendingPower: (id: UInt32, identity: String)?
@@ -436,7 +556,8 @@ private final class QuickControlsState: ObservableObject {
 
 private extension View {
     func quickCard() -> some View {
-        padding(13)
+        frame(maxWidth: .infinity, alignment: .leading)
+            .padding(13)
             .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
     }
 }

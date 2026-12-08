@@ -31,6 +31,23 @@ public enum BuiltInDisconnectPolicy {
         return nil
     }
 
+    /// An external monitor may be disabled while any other real display keeps
+    /// showing an image, normally the built-in panel.
+    public static func externalBlockedReason(isExternal: Bool, isAvailable: Bool, remaining: [External],
+                                             displaysAsleep: Bool, controlsBlocked: Bool,
+                                             recoveryPending: Bool, shuttingDown: Bool) -> String? {
+        guard isExternal else { return "Esta pantalla no es un monitor externo." }
+        guard isAvailable else { return "La desconexión de pantallas no está disponible en este Mac." }
+        guard !shuttingDown else { return "ScreensControl está cerrándose." }
+        guard !recoveryPending else { return "Hay una recuperación de la sesión anterior pendiente." }
+        guard !controlsBlocked else { return "Los controles están bloqueados temporalmente." }
+        guard !displaysAsleep else { return "Despierta las pantallas antes de desconectar el monitor." }
+        guard remaining.contains(where: \.isVisible) else {
+            return "Se necesita otra pantalla conectada, activa y con imagen visible."
+        }
+        return nil
+    }
+
     public enum Event { case topologyChange, wake, emergency, restore, shutdown, startup }
 
     public static func requiresReconnect(_ event: Event, hasMarker: Bool, hasOnlineExternal: Bool) -> Bool {

@@ -59,4 +59,13 @@ final class DisconnectTrialNoticeTests: XCTestCase {
         XCTAssertEqual(notice?.screenID, small.id)
         XCTAssertEqual(notice?.frame, small.visibleFrame)
     }
+
+    func testBuiltInCanShowTheNoticeOnlyWhenAnExternalMonitorIsTheOneDisconnected() {
+        let panel = DisconnectTrialNotice.Screen(id: 1, isBuiltIn: true,
+            visibleFrame: CGRect(x: 0, y: 0, width: 1728, height: 1080), isMain: true)
+        XCTAssertNil(DisconnectTrialNotice.presentation(disconnectTrialSeconds: 15, screens: [panel]))
+        let notice = DisconnectTrialNotice.presentation(disconnectTrialSeconds: 15, screens: [panel], allowBuiltIn: true)
+        XCTAssertEqual(notice?.screenID, 1)
+        XCTAssertEqual(notice?.countdownText, "Se reconectará en 15 s")
+    }
 }

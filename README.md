@@ -1,4 +1,4 @@
-# ScreensControl 0.8.2
+# ScreensControl 0.8.3
 
 App de barra de menú para macOS y uso personal, inspirada en las funciones de control de pantallas de Lunar. Implementación propia en SwiftUI/AppKit; el transporte DDC adapta código MIT de m1ddc con su atribución incluida. No utiliza código ni identidad visual de Lunar.
 
@@ -50,7 +50,7 @@ El inicio de sesión, los permisos y los perfiles personales pertenecen a cada M
 
 Las fuentes se guardan en el [repositorio privado jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl). Para compilarlas necesitas las Command Line Tools de Apple con Swift 5.9 o posterior (`xcode-select --install`). No tiene dependencias de código de red ni requiere cuenta de desarrollador para este uso local.
 
-Para compilar la versión 0.8.2, ejecuta el siguiente comando desde la carpeta del proyecto.
+Para compilar la versión 0.8.3, ejecuta el siguiente comando desde la carpeta del proyecto.
 
 ```sh
 bash scripts/build-app.sh
@@ -93,6 +93,12 @@ El aviso deja el foco en la app que usas y se cierra al conservar la desconexió
 La lista conserva **Pantalla integrada · desconectada**. Desactiva su switch para volver a usarla. Mientras tanto, los controles de brillo y color de la integrada quedan deshabilitados y la sincronización de brillo se pausa. La app también solicita reconectarla al perder el último externo, al despertar sin externo, al restaurar, en una recuperación de emergencia y al salir. Al iniciar sesión de nuevo o reiniciar, caduca la configuración solicitada con `.forSession`.
 
 En la prueba física de la **0.8.1**, al retirar el cable del último monitor externo la integrada siguió desconectada. macOS notificó el cambio, pero dejó en línea una pantalla de relleno que la app contaba como monitor. La **0.8.2** excluye las pantallas no integradas con fabricante `0x756E6B6E` (`unkn`). Mientras queda la marca de desconexión, también comprueba cada dos segundos si sigue habiendo un externo real y solicita reconectar la integrada si desaparece. En la prueba física de la 0.8.2, al retirar el cable tras **Conservar**, la integrada volvió en menos de un segundo. Queda pendiente comprobar el despertar del reposo sin monitor externo.
+
+**0.8.3 · Panel por pestañas y tapa cerrada.** El panel de la barra de menús se divide en tres pestañas: **Imagen** (brillo, color, perfiles y sincronización), **Apagar** (todas las formas de apagar) y **Más** (recuperación, inicio de sesión y atajos). En **Apagar**, todos los switches se leen igual: encendido significa pantalla apagada.
+
+- **Mac activo con la tapa cerrada**: macOS sólo lo permite con `pmset disablesleep`, que exige un administrador. La contraseña se escribe en el diálogo de macOS; la app no la ve ni la guarda. Un proceso con privilegios vive mientras el modo está encendido y devuelve el reposo normal al apagar el switch, al salir o caerse la app, con la batería al 20 % o menos, o con el Mac caliente. No guardes el Mac en una funda con este modo encendido. Sin probar en hardware real.
+- **Contraseña al despertar**: es un ajuste de seguridad de macOS. La app sólo abre Ajustes del Sistema → Pantalla de bloqueo; no lo cambia.
+- **Desconectar un monitor externo: desactivado.** El código existe, pero la app no lo ofrece. En la prueba física del 6 de diciembre de 2026, el Samsung LC34G55T se quedó sin señal y no volvió a dar imagen con el atajo, ni al quitar y poner el cable, ni con su botón; sólo volvió al desenchufar su fuente de alimentación. Para apagar el monitor con el Mac trabajando se usa **Apagar pantallas · Mac activo**, que vuelve con teclado, trackpad o ratón.
 
 Para trabajar con la laptop abierta y ambas pantallas sin iluminación, activa **Pantallas apagadas · Mac activo** en el panel superior o en la ventana principal. Espera dos segundos sin tocar teclado/ratón para que no despierten las pantallas inmediatamente. Se utiliza `pmset displaysleepnow`, sin cambiar ajustes permanentes de energía. Una aserción `PreventUserIdleSystemSleep` evita el reposo automático del sistema mientras las pantallas están dormidas. No impide el reposo manual, cerrar la tapa ni las protecciones de batería/temperatura de macOS.
 

@@ -23,8 +23,9 @@ final class DisplayConnectionControllerTests: XCTestCase {
         func vendor(_ id: UInt32) -> UInt32 { isBuiltin(id) ? 1552 : externalVendor }
         func isActive(_ id: UInt32) -> Bool { active.contains(id) }
         func identity(_ id: UInt32) -> UUID? {
-            online.contains(id) ? (id == builtinID ? uuid : nil) : offlineIdentity
+            online.contains(id) ? (id == builtinID ? uuid : externalIdentities[id]) : offlineIdentity
         }
+        var externalIdentities: [UInt32: UUID] = [:]
         func setEnabled(displayID: UInt32, enabled: Bool) -> Bool {
             calls.append("\(displayID):\(enabled)")
             if fail { return false }
@@ -39,7 +40,9 @@ final class DisplayConnectionControllerTests: XCTestCase {
         var starts = 0
         var stops = 0
         var onStart: () -> Bool = { true }
-        func start(displayID: UInt32, identity: UUID) -> Bool {
+        var builtInArguments: [Bool] = []
+        func start(displayID: UInt32, identity: UUID, isBuiltIn: Bool) -> Bool {
+            builtInArguments.append(isBuiltIn)
             starts += 1
             isRunning = onStart()
             return isRunning
@@ -319,6 +322,78 @@ final class DisplayConnectionControllerTests: XCTestCase {
             XCTAssertTrue(controller.markerReadError != nil)
             XCTAssertEqual(watchdog.stops, 1)
             XCTAssertEqual(backend.calls, [])
+        }
+    }
+
+    func testExternalMonitorIsDisabledWhileTheBuiltInStaysAndComesBackByRememberedID() throws {
+        try withFixture { controller, backend, guardProcess, file, _ in
+            let monitor = UUID()
+            backend.externalIdentities[9] = monitor
+            XCTAssertTrue(controller.disconnect(displayID: 9, identity: monitor, isBuiltIn: false, eligibleExternalIDs: [7]))
+            XCTAssertEqual(backend.calls, ["9:false"])
+            XCTAssertEqual(backend.online, [7])
+            XCTAssertEqual(guardProcess.builtInArguments, [false])
+            let saved = try file.load()
+            XCTAssertEqual(saved, BuiltInDisconnectRecord(displayID: 9, identity: monitor, isBuiltIn: false))
+            XCTAssertEqual(String(decoding: saved!.data, as: UTF8.self), "2\n9\n\(monitor.uuidString)\nexternal\n")
+            XCTAssertTrue(controller.reconnect())
+            XCTAssertEqual(backend.calls, ["9:false", "9:true"])
+            XCTAssertNil(controller.record)
+            let cleared = try file.load()
+            XCTAssertNil(cleared)
+            XCTAssertEqual(guardProcess.stops, 1)
+        }
+    }
+
+    func testExternalNeedsItsOwnIdentityAndAnotherRealVisibleDisplay() throws {
+        try withFixture { controller, backend, guardProcess, _, _ in
+            let monitor = UUID()
+            backend.externalIdentities[9] = monitor
+            // Wrong kind, wrong identity, itself as the only remaining display, inactive panel.
+            XCTAssertFalse(controller.disconnect(displayID: 7, identity: uuid, isBuiltIn: false, eligibleExternalIDs: [9]))
+            XCTAssertFalse(controller.disconnect(displayID: 9, identity: UUID(), isBuiltIn: false, eligibleExternalIDs: [7]))
+            XCTAssertFalse(controller.disconnect(displayID: 9, identity: monitor, isBuiltIn: false, eligibleExternalIDs: [9]))
+            backend.active = [9]
+            XCTAssertFalse(controller.disconnect(displayID: 9, identity: monitor, isBuiltIn: false, eligibleExternalIDs: [7]))
+            // A placeholder is neither a target nor a display that can remain.
+            backend.active = [7, 9]
+            backend.externalVendor = 0x756E6B6E
+            XCTAssertFalse(controller.disconnect(displayID: 9, identity: monitor, isBuiltIn: false, eligibleExternalIDs: [7]))
+            XCTAssertTrue(backend.calls.isEmpty)
+            XCTAssertEqual(guardProcess.starts, 0)
+            XCTAssertNil(controller.record)
+        }
+    }
+
+    func testOnlyAnExternalMarkerCanBeForgottenWithoutEnabling() throws {
+        try withFixture { controller, backend, _, file, _ in
+            XCTAssertTrue(controller.disconnect(displayID: 7, identity: uuid, eligibleExternalIDs: [9]))
+            XCTAssertFalse(controller.forgetExternal())
+            XCTAssertNotNil(controller.record)
+            XCTAssertTrue(controller.reconnect())
+
+            let monitor = UUID()
+            backend.externalIdentities[9] = monitor
+            XCTAssertTrue(controller.disconnect(displayID: 9, identity: monitor, isBuiltIn: false, eligibleExternalIDs: [7]))
+            backend.fail = true
+            XCTAssertFalse(controller.reconnect())
+            XCTAssertNotNil(controller.record)
+            let calls = backend.calls
+            XCTAssertTrue(controller.forgetExternal())
+            XCTAssertEqual(backend.calls, calls)
+            XCTAssertNil(controller.record)
+            let cleared = try file.load()
+            XCTAssertNil(cleared)
+        }
+    }
+
+    func testVersionOneMarkerStillMeansTheBuiltInAndUnknownVersionsAreRefused() throws {
+        let builtIn = try BuiltInDisconnectRecord.decode(Data("1\n7\n\(uuid.uuidString)\n".utf8))
+        XCTAssertEqual(builtIn, BuiltInDisconnectRecord(displayID: 7, identity: uuid))
+        XCTAssertTrue(builtIn.isBuiltIn)
+        for text in ["2\n7\n\(uuid.uuidString)\n", "2\n7\n\(uuid.uuidString)\nbuiltin\n",
+                     "1\n7\n\(uuid.uuidString)\nexternal\n", "3\n7\n\(uuid.uuidString)\nexternal\n"] {
+            XCTAssertThrowsError(try BuiltInDisconnectRecord.decode(Data(text.utf8)))
         }
     }
 }
