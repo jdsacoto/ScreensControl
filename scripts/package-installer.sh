@@ -18,6 +18,7 @@ fi
 for command_name in codesign ditto git hdiutil lipo python3 shasum; do
     command -v "$command_name" >/dev/null || { echo "Falta $command_name" >&2; exit 1; }
 done
+test -f "$project_dir/LICENSE" || { echo "Falta LICENSE en la raíz del proyecto" >&2; exit 1; }
 test -f "$app_dir/Contents/MacOS/ScreensControl" || {
     echo "Primero ejecuta bash scripts/build-app.sh" >&2
     exit 1
@@ -61,6 +62,8 @@ trap 'rm -rf "$work_dir"' EXIT
 ditto "$app_dir" "$stage_dir/ScreensControl.app"
 ln -s /Applications "$stage_dir/Applications"
 cp "$app_dir/Contents/Resources/THIRD_PARTY_NOTICES.md" "$stage_dir/THIRD_PARTY_NOTICES.md"
+# Beside the app, not inside it: adding a resource would change the signed bundle.
+cp "$project_dir/LICENSE" "$stage_dir/LICENSE"
 
 if [ "$notarize" = true ]; then
     ditto -c -k --keepParent "$stage_dir/ScreensControl.app" "$work_dir/ScreensControl-notary.zip"
@@ -163,6 +166,7 @@ https://github.com/jdsacoto/ScreensControl
 https://github.com/jdsacoto/ScreensControl/blob/main/docs/INSTALACION.md
 
 BUILD-INFO.json identifica el ejecutable y el commit de las fuentes.
+LICENSE contiene la licencia MIT de ScreensControl.
 THIRD_PARTY_NOTICES.md conserva las atribuciones del transporte DDC.
 """)
 PY
