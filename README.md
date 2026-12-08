@@ -36,7 +36,7 @@ Las pruebas de protocolo, persistencia y procesos simulados no sustituyen las pr
 
 ## Descargar e instalar
 
-Descarga `ScreensControl-0.8.3-AppleSilicon.dmg` de la [release privada v0.8.3](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.3) para instalar sin compilador ni herramientas de desarrollo. El instalador requiere un Mac con Apple Silicon (arm64) y acceso al repositorio. El ejecutable declara macOS 13.0 como mínimo. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
+Descarga `ScreensControl-0.8.3-AppleSilicon.dmg` de la [release v0.8.3](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.3) para instalar sin compilador ni herramientas de desarrollo. El instalador requiere un Mac con Apple Silicon (arm64). El ejecutable declara macOS 13.0 como mínimo. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
 
 1. Si ya hay otra copia abierta, desactiva **Abrir al iniciar sesión** si está activo y elige **Salir y restaurar** antes de reemplazarla. Configura el inicio automático desde la copia que conservarás en Aplicaciones.
 2. Descarga y abre el DMG; arrastra **ScreensControl.app** a **Aplicaciones**.
@@ -48,7 +48,7 @@ El inicio de sesión, los permisos y los perfiles personales pertenecen a cada M
 
 ## Compilar desde fuentes
 
-Las fuentes se guardan en el [repositorio privado jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl). Para compilarlas necesitas las Command Line Tools de Apple con Swift 5.9 o posterior (`xcode-select --install`). No tiene dependencias de código de red ni requiere cuenta de desarrollador para este uso local.
+Las fuentes están en el [repositorio público jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl). Para compilarlas necesitas las Command Line Tools de Apple con Swift 5.9 o posterior (`xcode-select --install`). No tiene dependencias de código de red ni requiere cuenta de desarrollador para este uso local.
 
 Para compilar la versión 0.8.3, ejecuta el siguiente comando desde la carpeta del proyecto.
 

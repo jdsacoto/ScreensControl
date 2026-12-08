@@ -158,7 +158,7 @@ Los permisos de Monitorización de entrada y el inicio de sesión son locales
 de cada Mac; la imagen no los concede ni modifica automáticamente.
 No actives el inicio de sesión desde la app dentro de la imagen de disco.
 
-Repositorio privado y guía:
+Repositorio y guía:
 https://github.com/jdsacoto/ScreensControl
 https://github.com/jdsacoto/ScreensControl/blob/main/docs/INSTALACION.md
 
