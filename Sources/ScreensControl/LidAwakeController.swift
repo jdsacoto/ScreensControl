@@ -25,7 +25,10 @@ import ScreenCore
 
     init(demo: Bool) {
         self.demo = demo
-        if !demo { refresh() }
+        if !demo {
+            Self.removeStaleFlags()
+            refresh()
+        }
     }
 
     func setEnabled(_ on: Bool) {
@@ -61,11 +64,10 @@ import ScreenCore
 
     private func start() {
         let pid = ProcessInfo.processInfo.processIdentifier
-        let candidates = [
-            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-                .appendingPathComponent("ScreensControl", isDirectory: true),
-            URL(fileURLWithPath: "/private/tmp", isDirectory: true)
-        ].compactMap { $0?.appendingPathComponent("lid-awake-\(pid)", isDirectory: false) }
+        Self.removeStaleFlags()
+        let candidates = Self.flagDirectories().map {
+            $0.appendingPathComponent(LidAwakePolicy.flagName(pid: pid), isDirectory: false)
+        }
         for flag in candidates {
             guard let script = LidAwakePolicy.helperScript(pid: pid, flagPath: flag.path) else { continue }
             try? FileManager.default.createDirectory(at: flag.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -106,12 +108,12 @@ import ScreenCore
 
     /// The switch turns on only when macOS reports the setting as applied.
     private func awaitConfirmation() {
-        confirmationDeadline = ProcessInfo.processInfo.systemUptime + 120
+        confirmationDeadline = ProcessInfo.processInfo.systemUptime + LidAwakePolicy.confirmationTimeout
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.helper != nil, !self.enabled else { return }
                 if ProcessInfo.processInfo.systemUptime > self.confirmationDeadline {
-                    self.stop(reason: "macOS no confirmó el cambio; se ha cancelado.")
+                    self.stop(reason: LidAwakePolicy.timeoutMessage)
                     return
                 }
                 Self.readSleepDisabled { [weak self] disabled in
@@ -159,6 +161,29 @@ import ScreenCore
         }
         do { try process.run() } catch { return nil }
         return process
+    }
+
+    nonisolated private static func flagDirectories() -> [URL] {
+        [
+            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("ScreensControl", isDirectory: true),
+            URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+        ].compactMap { $0 }
+    }
+
+    /// A crash leaves the empty flag of the dead process behind. The helper has
+    /// already restored sleep by then; only the file remains. Flags of running
+    /// processes, including any other copy of this app, are kept.
+    nonisolated private static func removeStaleFlags() {
+        let own = ProcessInfo.processInfo.processIdentifier
+        for directory in flagDirectories() {
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { continue }
+            for name in names {
+                guard let pid = LidAwakePolicy.flagPID(fileName: name), pid != own,
+                      kill(pid, 0) == -1, errno == ESRCH else { continue }
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent(name, isDirectory: false))
+            }
+        }
     }
 
     nonisolated private static func readSleepDisabled(_ completion: @escaping @MainActor (Bool?) -> Void) {

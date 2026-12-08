@@ -1,5 +1,20 @@
 # Validación de ScreensControl 0.8.3
 
+## Correcciones del modo de tapa cerrada en 0.8.3 (build 13)
+
+Hechas el 7 de diciembre de 2026, a partir de la prueba física del build 12 que se describe más abajo:
+
+- Si pasan 2 minutos sin la contraseña, la app dice «Se canceló: pasaron 2 minutos sin la contraseña. Si el diálogo de macOS sigue abierto, pulsa Cancelar y vuelve a encender el switch.» Antes decía «macOS no confirmó el cambio; se ha cancelado.». El plazo y el texto salen de `LidAwakePolicy.confirmationTimeout`.
+- El aviso bajo el switch dice «cuando la batería llega al 20 %», con el número de `LidAwakePolicy.minimumBatteryPercent`. Antes decía «por debajo del 20 %», pero el corte es al 20 % o menos.
+- Al abrir la app y al encender el modo se borran las marcas `lid-awake-<pid>` de procesos que ya no existen, como la que deja un cierre forzado.
+
+Comprobado:
+
+- `swift test --disable-sandbox`: 98 pruebas, 0 fallos. `bash scripts/test-portable.sh`: 198 pruebas, 5840 aserciones, 0 fallos. Dos pruebas nuevas cubren el texto del plazo y la lectura del PID en el nombre de la marca (rechaza nombres vacíos, signos, letras, cifras no ASCII, desbordes y PID 0 y 1).
+- `bash scripts/build-app.sh` generó la 0.8.3 (build 13) con firma verificada, instalada en `/Applications`.
+- En la app instalada: al abrirla borró la marca de un PID inexistente y conservó la de Finder (proceso vivo del usuario), la de `powerd` (proceso de root) y un archivo `lid-awake-abc`. El aviso bajo el switch se leyó por accesibilidad con el texto nuevo.
+- No se vio en la app el mensaje del plazo, porque exige esperar 2 minutos con el diálogo de contraseña abierto; lo cubre la prueba automática.
+
 ## Funciones nuevas de 0.8.3 (build 12)
 
 Verificado el 6 de diciembre de 2026 sin tocar pantallas reales:
@@ -14,7 +29,16 @@ Verificado el 6 de diciembre de 2026 sin tocar pantallas reales:
 
 **Prueba física de la desconexión del monitor externo (6 de diciembre de 2026): fallida.** Con la 0.8.3 instalada, el usuario desconectó el Samsung LC34G55T. El monitor se apagó y no volvió a dar imagen con el atajo, ni al quitar y poner el cable, ni al apagarlo y encenderlo con su botón. Volvió al desenchufar su fuente de alimentación. Después, macOS mostraba las dos pantallas en línea, sin marca de desconexión ni guardián. No hay registro que distinga si macOS reactivó la salida y el monitor no despertó, o si la salida siguió desactivada. La función queda desactivada en la app (`allowExternalDisconnect` es `false`; una prueba lo comprueba) y, con ella, el atajo ⌃⌥⌘E y el encendido con teclado o ratón.
 
-**Pendiente en hardware real:** todo el modo de tapa cerrada, que necesita la contraseña de administrador (activación, vuelta al reposo al apagar o salir, cortes por batería y temperatura).
+**Prueba física del modo de tapa cerrada (7 de diciembre de 2026): superada con el build 12.** MacBook Pro M2 Pro (Mac14,10), macOS 27.2.1, con cargador, batería al 60 % y sin monitor externo. Con la 0.8.3 (build 12) instalada, el usuario escribió su contraseña en el diálogo de macOS. Un registro anotó cada 2 segundos el estado de la tapa (`AppleClamshellState`), `SleepDisabled`, el proceso con privilegios y la marca; un hueco de más de 6 segundos habría indicado reposo.
+
+- Encender: `SleepDisabled` pasó a 1 entre 8 y 30 segundos después de pulsar el switch, según lo que tardó la contraseña. El switch quedó encendido sólo después de esa confirmación.
+- Tapa cerrada 11 segundos y después 2 minutos y 11 segundos: 63 anotaciones con la tapa cerrada, ningún hueco de más de 3 segundos y ningún reposo en `pmset -g log`. Como control, el 6 de diciembre, con el modo apagado, `pmset -g log` registró `Clamshell Sleep` al cerrar la tapa.
+- Apagar el switch: `SleepDisabled` volvió a 0 en unos 2 segundos; el proceso con privilegios terminó y la marca se borró.
+- Salir de la app con el modo encendido: `SleepDisabled` volvió a 0 un segundo después de cerrarse la app.
+- Cierre forzado de la app (`kill -9`) con el modo encendido: el proceso con privilegios lo notó y `SleepDisabled` volvió a 0 en 2 segundos. Quedó el archivo de marca vacío `lid-awake-<pid>`; es inofensivo. Desde el build 13 la app lo borra al abrirse.
+- Contraseña escrita después del plazo de 2 minutos: la app ya había cancelado el intento y borrado la marca, así que el proceso con privilegios devolvió el reposo normal enseguida y el modo nunca quedó encendido. El mensaje que mostraba la app, «macOS no confirmó el cambio; se ha cancelado.», no explicaba que el plazo había terminado; el build 13 lo cambia.
+
+**Pendiente en hardware real:** los cortes por batería (20 % o menos) y por temperatura grave, que sólo cubren las pruebas automáticas; y el aviso de reposo pendiente (`SleepDisabled` en 1 sin proceso de esta sesión), que necesitaría matar el proceso con privilegios como administrador.
 
 ## Retirada del último monitor externo en 0.8.2 (build 11)
 

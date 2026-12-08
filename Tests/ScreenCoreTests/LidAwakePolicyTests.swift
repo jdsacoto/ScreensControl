@@ -34,6 +34,26 @@ final class LidAwakePolicyTests: XCTestCase {
         XCTAssertFalse(script.contains("\\"))
     }
 
+    func testTimeoutMessageNamesTheTimeoutAndTellsWhatToDo() {
+        XCTAssertEqual(LidAwakePolicy.confirmationTimeout, 120)
+        let message = LidAwakePolicy.timeoutMessage
+        XCTAssertTrue(message.contains("2 minutos"))
+        XCTAssertTrue(message.contains("contraseña"))
+        XCTAssertTrue(message.contains("vuelve a encender el switch"))
+        XCTAssertFalse(message.contains("no confirmó"))
+    }
+
+    func testReadsTheAppPIDOnlyFromFlagNames() {
+        XCTAssertEqual(LidAwakePolicy.flagName(pid: 19619), "lid-awake-19619")
+        XCTAssertEqual(LidAwakePolicy.flagPID(fileName: "lid-awake-19619"), 19619)
+        XCTAssertEqual(LidAwakePolicy.flagPID(fileName: LidAwakePolicy.flagName(pid: Int32.max)), Int32.max)
+        for name in ["lid-awake-", "lid-awake-0", "lid-awake-1", "lid-awake--5", "lid-awake-+5", "lid-awake-12a",
+                     "lid-awake-12 ", "lid-awake-99999999999", "lid-awake-2147483648", "lid-awake-١٢", "lid-awake-１２",
+                     "Lid-awake-12", "x-lid-awake-12", "lid-awake-12.tmp", "lid-awake-12/x", "otro-12", ""] {
+            XCTAssertNil(LidAwakePolicy.flagPID(fileName: name))
+        }
+    }
+
     func testHelperRefusesPathsAndPIDsThatCouldEscapeTheCommand() {
         for path in ["relative/flag", "/tmp/a'b", "/tmp/a\"b", "/tmp/a$b", "/tmp/a;b", "/tmp/a`b", "/tmp/a\\b",
                      "/tmp/../etc/x", "/tmp/a\nb", "/tmp/ñ", "/" + String(repeating: "a", count: 600)] {

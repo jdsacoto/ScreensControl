@@ -4,6 +4,17 @@ import Foundation
 /// machine running inside a bag. These limits put a floor under that risk.
 public enum LidAwakePolicy {
     public static let minimumBatteryPercent = 20
+    /// How long the app waits for the password and for macOS to apply the setting.
+    public static let confirmationTimeout: TimeInterval = 120
+    public static let flagPrefix = "lid-awake-"
+
+    /// Shown when the password did not arrive in time. The prompt may still be
+    /// open; typing the password then only restores normal sleep at once.
+    public static var timeoutMessage: String {
+        let minutes = Int((confirmationTimeout / 60).rounded())
+        return "Se canceló: pasaron \(minutes) minutos sin la contraseña. Si el diálogo de macOS sigue abierto, " +
+            "pulsa Cancelar y vuelve a encender el switch."
+    }
 
     public enum Thermal: Sendable { case nominal, fair, serious, critical }
 
@@ -35,6 +46,17 @@ public enum LidAwakePolicy {
             return fields[1] == "1" ? true : (fields[1] == "0" ? false : nil)
         }
         return nil
+    }
+
+    public static func flagName(pid: Int32) -> String { flagPrefix + String(pid) }
+
+    /// The app PID in a flag file name (`lid-awake-<pid>`), or nil for any other name.
+    public static func flagPID(fileName: String) -> Int32? {
+        guard fileName.hasPrefix(flagPrefix) else { return nil }
+        let digits = fileName.dropFirst(flagPrefix.count)
+        guard (1...10).contains(digits.count), digits.allSatisfy({ ("0"..."9").contains($0) }),
+              let pid = Int32(digits), pid > 1 else { return nil }
+        return pid
     }
 
     /// The root command line. It enables the setting, waits while the app with

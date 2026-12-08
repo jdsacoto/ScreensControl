@@ -1,3 +1,4 @@
+import ScreenCore
 import SwiftUI
 
 /// Recovery actions remain available while ordinary display controls are blocked.
@@ -120,7 +121,7 @@ struct LidAwakeControl: View {
                 .disabled(lidAwake.busy)
                 if lidAwake.busy { ProgressView().controlSize(.mini) }
             }
-            Text("macOS pide tu contraseña de administrador. Vuelve al reposo normal al apagar el switch, al salir de la app, con la batería por debajo del 20 % o si el Mac se calienta.")
+            Text("macOS pide tu contraseña de administrador. El reposo normal vuelve al apagar el switch, al salir de la app, cuando la batería llega al \(LidAwakePolicy.minimumBatteryPercent) % y si el Mac se calienta.")
                 .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("No lo guardes en una funda con este modo encendido.")
                 .font(.system(size: 10)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
