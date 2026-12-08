@@ -4,7 +4,7 @@ import ScreenCore
 import ScreenHardware
 
 @MainActor final class DisconnectTrialPanelController: NSObject {
-    private static let title = "Pantalla integrada desconectada"
+    private let heading = NSTextField(labelWithString: "")
     private let store: DisplayStore
     private var subscription: AnyCancellable?
     private var panel: NSPanel?
@@ -26,12 +26,17 @@ import ScreenHardware
     func update() {
         let seconds = store.disconnectTrialSeconds
         let screens = seconds == nil ? [] : visibleScreens()
-        guard let notice = DisconnectTrialNotice.presentation(disconnectTrialSeconds: seconds, screens: screens) else {
+        guard let notice = DisconnectTrialNotice.presentation(disconnectTrialSeconds: seconds, screens: screens,
+                                                              allowBuiltIn: !store.disconnectedIsBuiltIn) else {
             if let panel, panel.isVisible { panel.orderOut(nil) }
             return
         }
         let window = panel ?? makePanel(frame: notice.frame)
         panel = window
+        let title = store.disconnectedTitle
+        heading.stringValue = title
+        window.title = title
+        window.setAccessibilityLabel(title)
         countdown.stringValue = notice.countdownText
         keep.isEnabled = seconds != 0 && !store.shuttingDown
         reconnect.isEnabled = !store.shuttingDown
@@ -39,7 +44,7 @@ import ScreenHardware
         if !window.isVisible {
             window.orderFrontRegardless()
             NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested, userInfo: [
-                .announcement: "\(Self.title). \(notice.countdownText). Conservar o Reconectar ahora.",
+                .announcement: "\(title). \(notice.countdownText). Conservar o Reconectar ahora.",
                 .priority: NSAccessibilityPriorityLevel.high.rawValue
             ])
         }
@@ -67,10 +72,8 @@ import ScreenHardware
     private func makePanel(frame: CGRect) -> NSPanel {
         let window = NSPanel(contentRect: frame, styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
                              backing: .buffered, defer: false)
-        window.title = Self.title
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.setAccessibilityLabel(Self.title)
         window.setAccessibilityIdentifier("screenscontrol-disconnect-trial")
         window.isFloatingPanel = true
         window.level = .floating
@@ -82,8 +85,9 @@ import ScreenHardware
         window.isMovable = false
         window.animationBehavior = .none
 
-        let title = NSTextField(labelWithString: Self.title)
+        let title = heading
         title.font = .systemFont(ofSize: 15, weight: .semibold)
+        title.lineBreakMode = .byTruncatingMiddle
         countdown.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         let shortcut = NSTextField(labelWithString: "⌃⌥⌘D reconecta")
         shortcut.font = .systemFont(ofSize: NSFont.smallSystemFontSize)

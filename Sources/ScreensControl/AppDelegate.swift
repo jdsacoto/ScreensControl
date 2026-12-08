@@ -6,6 +6,7 @@ import Carbon
     static var shared: AppDelegate?
     let store = DisplayStore(demo: CommandLine.arguments.contains("--demo"))
     let loginItem = LoginItemController(demo: CommandLine.arguments.contains("--demo"))
+    let lidAwake = LidAwakeController(demo: CommandLine.arguments.contains("--demo"))
     private var mainWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var quickControls: NSPopover?
@@ -62,10 +63,12 @@ import Carbon
     func applicationDidBecomeActive(_ notification: Notification) {
         brightnessRecovery.start(requestPermission: false)
         loginItem.refresh()
+        lidAwake.refresh()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         brightnessRecovery.stop()
+        lidAwake.shutdown()
         topologyTimer?.invalidate()
         if let displayObserver { NotificationCenter.default.removeObserver(displayObserver) }
         for observer in wakeObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
@@ -115,7 +118,7 @@ import Carbon
         // Create no main window during startup. A retained AppKit window avoids
         // SwiftUI Window's automatic first presentation on macOS 13 and 14.
         if mainWindow == nil {
-            let controller = NSHostingController(rootView: ContentView().environmentObject(store).environmentObject(loginItem))
+            let controller = NSHostingController(rootView: ContentView().environmentObject(store).environmentObject(loginItem).environmentObject(lidAwake))
             let window = NSWindow(contentViewController: controller)
             window.identifier = NSUserInterfaceItemIdentifier("main")
             window.title = "ScreensControl"
@@ -144,7 +147,7 @@ import Carbon
         popover.contentSize = NSSize(width: 380, height: 640)
         popover.contentViewController = NSHostingController(rootView:
             QuickControlsView(openApp: { [weak self] in self?.openWindow() },
-                              quitApp: { [weak self] in self?.quit() }).environmentObject(store).environmentObject(loginItem))
+                              quitApp: { [weak self] in self?.quit() }).environmentObject(store).environmentObject(loginItem).environmentObject(lidAwake))
         quickControls = popover
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -174,12 +177,15 @@ import Carbon
                 case 2: AppDelegate.shared?.store.adjustSelectedBrightness(-0.05)
                 case 3: AppDelegate.shared?.store.adjustSelectedBrightness(0.05)
                 case 4: AppDelegate.shared?.store.toggleBuiltInDisconnect()
+                case 5: AppDelegate.shared?.store.toggleExternalDisconnect()
                 default: break
                 }
             }
             return noErr
         }, 1, &spec, nil, &eventHandler)
-        for (id, key) in [(UInt32(1), kVK_ANSI_R), (2, kVK_ANSI_Minus), (3, kVK_ANSI_Equal), (4, kVK_ANSI_D)] {
+        var keys: [(UInt32, Int)] = [(1, kVK_ANSI_R), (2, kVK_ANSI_Minus), (3, kVK_ANSI_Equal), (4, kVK_ANSI_D)]
+        if store.allowExternalDisconnect { keys.append((5, kVK_ANSI_E)) }
+        for (id, key) in keys {
             var ref: EventHotKeyRef?
             let result = RegisterEventHotKey(UInt32(key), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x5343524E, id: id), GetApplicationEventTarget(), 0, &ref)
             if result == noErr, let ref { hotKeys.append(ref) }

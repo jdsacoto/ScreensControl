@@ -1,3 +1,4 @@
+import ScreenCore
 import SwiftUI
 
 /// Recovery actions remain available while ordinary display controls are blocked.
@@ -10,7 +11,7 @@ struct SafetyNoticesView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let seconds = store.disconnectTrialSeconds {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Pantalla integrada desconectada", systemImage: "laptopcomputer")
+                    Label(store.disconnectedTitle, systemImage: store.disconnectedIsBuiltIn ? "laptopcomputer" : "display")
                         .font(.system(size: 12, weight: .semibold))
                     Text(seconds > 0 ? "Se reconectará en \(seconds) s. Puedes conservar la desconexión para esta sesión."
                                      : "La reconexión automática está pendiente.")
@@ -21,6 +22,17 @@ struct SafetyNoticesView: View {
                         Button("Reconectar ahora") { store.setBuiltInDisconnected(false) }
                             .disabled(store.shuttingDown)
                     }.font(.system(size: 11))
+                }
+                .padding(12).background(amber.opacity(0.1), in: RoundedRectangle(cornerRadius: 9))
+            }
+            if store.externalReconnectFailed {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("No se pudo reconectar el monitor", systemImage: "display.trianglebadge.exclamationmark")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("Se seguirá intentando. Si quitaste su cable mientras estaba desconectado, olvídalo y vuelve a enchufarlo.")
+                        .font(.system(size: 10)).fixedSize(horizontal: false, vertical: true)
+                    Button("Olvidar monitor") { store.forgetDisconnectedExternal() }
+                        .font(.system(size: 11)).disabled(store.shuttingDown)
                 }
                 .padding(12).background(amber.opacity(0.1), in: RoundedRectangle(cornerRadius: 9))
             }
@@ -62,24 +74,65 @@ struct SafetyNoticesView: View {
     }
 }
 
-struct BuiltInDisconnectControl: View {
+/// The real disconnection of one screen, built-in or external.
+struct DisconnectControl: View {
     @EnvironmentObject var store: DisplayStore
     let display: DisplayItem
 
     var body: some View {
-        let reason = store.builtInDisconnectBlockedReason
+        let reason = store.disconnectBlockedReason(for: display)
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Desconectar pantalla", isOn: Binding(
                 get: { display.disconnected },
-                set: { store.setBuiltInDisconnected($0) }
+                set: { store.setDisplayDisconnected(display, $0) }
             ))
             .toggleStyle(.switch).controlSize(.small).font(.system(size: 12, weight: .medium))
             .disabled(reason != nil)
-            Text("macOS deja de usar esta pantalla; las ventanas pasan al monitor externo")
+            .accessibilityLabel("Desconectar \(display.name)")
+            Text(display.builtIn ? "macOS deja de usar esta pantalla; las ventanas pasan al monitor externo"
+                                 : "El monitor se queda sin señal y se apaga; las ventanas pasan a la otra pantalla")
                 .font(.system(size: 10)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let reason {
                 Text(reason).font(.system(size: 10)).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !display.builtIn {
+                Toggle("Encenderlo al tocar teclado, trackpad o ratón", isOn: $store.wakeOnInputEnabled)
+                    .toggleStyle(.checkbox).font(.system(size: 10))
+                    .help("Tras 5 s sin tocar nada, la primera tecla o movimiento vuelve a conectar el monitor.")
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Keeps the Mac running with the lid closed; see LidAwakeController.
+struct LidAwakeControl: View {
+    @EnvironmentObject var lidAwake: LidAwakeController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Toggle("Mac activo con la tapa cerrada", isOn: Binding(
+                    get: { lidAwake.enabled },
+                    set: { lidAwake.setEnabled($0) }
+                ))
+                .toggleStyle(.switch).controlSize(.small).font(.system(size: 12, weight: .medium))
+                .disabled(lidAwake.busy)
+                if lidAwake.busy { ProgressView().controlSize(.mini) }
+            }
+            Text("macOS pide tu contraseña de administrador. El reposo normal vuelve al apagar el switch, al salir de la app, cuando la batería llega al \(LidAwakePolicy.minimumBatteryPercent) % y si el Mac se calienta.")
+                .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("No lo guardes en una funda con este modo encendido.")
+                .font(.system(size: 10)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            if lidAwake.leftover {
+                Text("El reposo quedó desactivado de una sesión anterior.")
+                    .font(.system(size: 10)).foregroundStyle(.orange)
+                Button("Devolver el reposo normal…") { lidAwake.restoreNormalSleep() }
+                    .font(.system(size: 10)).disabled(lidAwake.busy)
+            }
+            if let message = lidAwake.message {
+                Text(message).font(.system(size: 10)).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)

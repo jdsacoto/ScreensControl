@@ -7,8 +7,8 @@ final class DisplayGuardTests: XCTestCase {
 
     /// Closing the simulated parent's actual pipe produces the same EOF as
     /// process death. All hardware operations are closures supplied by the test.
-    private func run(_ arguments: [String], command: UInt8? = nil, canArm: (UInt32, UUID) -> Bool,
-                     recover: (UInt32, UUID) -> Bool) throws -> (status: Int32, reply: Data) {
+    private func run(_ arguments: [String], command: UInt8? = nil, canArm: (UInt32, UUID, Bool) -> Bool,
+                     recover: (UInt32, UUID, Bool) -> Bool) throws -> (status: Int32, reply: Data) {
         let input = Pipe(), output = Pipe()
         if let command { try input.fileHandleForWriting.write(contentsOf: Data([command])) }
         try input.fileHandleForWriting.close()
@@ -20,8 +20,8 @@ final class DisplayGuardTests: XCTestCase {
 
     func testParentDeathReconnectsRememberedDisplayExactlyOnce() throws {
         var recovered: [UInt32] = []
-        let result = try run(arguments, canArm: { $0 == 42 && $1 == self.identity },
-                             recover: { id, uuid in
+        let result = try run(arguments, canArm: { id, uuid, builtIn in id == 42 && uuid == self.identity && builtIn },
+                             recover: { id, uuid, _ in
                                  XCTAssertEqual(uuid, self.identity)
                                  recovered.append(id)
                                  return true
@@ -31,10 +31,27 @@ final class DisplayGuardTests: XCTestCase {
         XCTAssertEqual(recovered, [42])
     }
 
+    func testFourthArgumentSelectsAnExternalMonitorAndNothingElseIsAccepted() throws {
+        var seen: [Bool] = []
+        let external = try run(arguments + ["external"], canArm: { _, _, builtIn in seen.append(builtIn); return true },
+                               recover: { id, uuid, builtIn in
+                                   XCTAssertEqual(id, 42)
+                                   XCTAssertEqual(uuid, self.identity)
+                                   seen.append(builtIn)
+                                   return true
+                               })
+        XCTAssertEqual(external.status, 0)
+        XCTAssertEqual(seen, [false, false])
+        let invalid = try run(arguments + ["builtin"], canArm: { _, _, _ in seen.append(true); return true },
+                              recover: { _, _, _ in true })
+        XCTAssertEqual(invalid.status, 64)
+        XCTAssertEqual(seen, [false, false])
+    }
+
     func testCleanStopReturnsWithoutReconnecting() throws {
         var calls = 0
-        let result = try run(arguments, command: 0x51, canArm: { _, _ in true },
-                             recover: { _, _ in calls += 1; return true })
+        let result = try run(arguments, command: 0x51, canArm: { _, _, _ in true },
+                             recover: { _, _, _ in calls += 1; return true })
         XCTAssertEqual(result.reply, Data("R".utf8))
         XCTAssertEqual(result.status, 0)
         XCTAssertEqual(calls, 0)
@@ -47,8 +64,8 @@ final class DisplayGuardTests: XCTestCase {
                         ["--display-guard", "42", uuid, "extra"], ["--other", "42", uuid],
                         ["--display-guard", "42", "not-a-uuid"]] +
             ["0", "+42", "-1", "042", "4 2", "4294967296"].map({ ["--display-guard", $0, uuid] }) {
-            let result = try run(invalid, canArm: { _, _ in calls += 1; return true },
-                                 recover: { _, _ in calls += 1; return true })
+            let result = try run(invalid, canArm: { _, _, _ in calls += 1; return true },
+                                 recover: { _, _, _ in calls += 1; return true })
             XCTAssertEqual(result.status, 64)
             XCTAssertTrue(result.reply.isEmpty)
         }
@@ -57,15 +74,15 @@ final class DisplayGuardTests: XCTestCase {
 
     func testUnavailableOrReplacedTargetNeverArmsAndNeverRecovers() throws {
         var calls = 0
-        let result = try run(arguments, canArm: { _, _ in false },
-                             recover: { _, _ in calls += 1; return true })
+        let result = try run(arguments, canArm: { _, _, _ in false },
+                             recover: { _, _, _ in calls += 1; return true })
         XCTAssertEqual(result.status, 69)
         XCTAssertTrue(result.reply.isEmpty)
         XCTAssertEqual(calls, 0)
     }
 
     func testGuardReportsFailedRecoveryAfterEOF() throws {
-        let result = try run(arguments, canArm: { _, _ in true }, recover: { _, _ in false })
+        let result = try run(arguments, canArm: { _, _, _ in true }, recover: { _, _, _ in false })
         XCTAssertEqual(result.reply, Data("R".utf8))
         XCTAssertEqual(result.status, 74)
     }

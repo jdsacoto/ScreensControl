@@ -69,8 +69,10 @@ public final class CoreGraphicsConnectionBackend: DisplayConnectionBackend {
         guard displayID != 0, let configure else { return false }
         // Check the actual handle again in case the topology changed since the
         // controller resolved identity. Only enable may target an offline ID.
+        // The controller decides which physical display may be targeted. A
+        // placeholder is never a target, and only enable may use an offline ID.
         if CGDisplayIsOnline(displayID) != 0 {
-            guard isBuiltin(displayID) else { return false }
+            guard kind(displayID) != .placeholder else { return false }
         } else if !enabled { return false }
         var transaction: CGDisplayConfigRef?
         let began = CGBeginDisplayConfiguration(&transaction)
@@ -85,17 +87,31 @@ public final class CoreGraphicsConnectionBackend: DisplayConnectionBackend {
     }
 }
 
+/// The single display this app has disabled. Version 1 is the built-in panel,
+/// exactly as written by 0.8.0-0.8.2; version 2 adds an external monitor.
 public struct BuiltInDisconnectRecord: Equatable, Sendable {
     public let displayID: UInt32
     public let identity: UUID
+    public let isBuiltIn: Bool
 
-    var data: Data { Data("1\n\(displayID)\n\(identity.uuidString)\n".utf8) }
+    public init(displayID: UInt32, identity: UUID, isBuiltIn: Bool = true) {
+        self.displayID = displayID
+        self.identity = identity
+        self.isBuiltIn = isBuiltIn
+    }
+
+    var data: Data {
+        Data((isBuiltIn ? "1\n\(displayID)\n\(identity.uuidString)\n"
+                        : "2\n\(displayID)\n\(identity.uuidString)\nexternal\n").utf8)
+    }
 
     static func decode(_ data: Data) throws -> Self {
         let parts = String(decoding: data, as: UTF8.self).split(separator: "\n")
-        guard parts.count == 3, parts[0] == "1", let id = UInt32(parts[1]), id != 0,
+        let builtIn = parts.count == 3 && parts[0] == "1"
+        let external = parts.count == 4 && parts[0] == "2" && parts[3] == "external"
+        guard builtIn || external, let id = UInt32(parts[1]), id != 0,
               let uuid = UUID(uuidString: String(parts[2])) else { throw RecoveryJournalError.invalidDocument }
-        let record = Self(displayID: id, identity: uuid)
+        let record = Self(displayID: id, identity: uuid, isBuiltIn: builtIn)
         guard record.data == data else { throw RecoveryJournalError.invalidDocument }
         return record
     }
@@ -133,7 +149,7 @@ final class BuiltInDisconnectFile {
 
 protocol ConnectionGuard: AnyObject {
     var isRunning: Bool { get }
-    func start(displayID: UInt32, identity: UUID) -> Bool
+    func start(displayID: UInt32, identity: UUID, isBuiltIn: Bool) -> Bool
     func stop()
 }
 
@@ -142,6 +158,7 @@ extension DisplayGuardProcess: ConnectionGuard {}
 /// The caller serializes transitions. Initialization inspects the marker only.
 public final class DisplayConnectionController {
     public static let demoBuiltInIdentity = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
+    public static let demoExternalIdentity = UUID(uuidString: "00000000-0000-4000-8000-000000000002")!
     private let backend: DisplayConnectionBackend
     private let file: BuiltInDisconnectFile?
     private let watchdog: ConnectionGuard?
@@ -179,17 +196,22 @@ public final class DisplayConnectionController {
     public var isAvailable: Bool { backend.isAvailable }
     public var needsGuardRecovery: Bool { record != nil && guardArmed && watchdog?.isRunning == false }
 
-    public func disconnect(displayID: UInt32, identity: UUID, eligibleExternalIDs: Set<UInt32>,
+    /// `eligibleExternalIDs` are the displays that must keep showing an image.
+    /// For the built-in they are external monitors; for an external monitor,
+    /// any other real display, normally the built-in panel.
+    public func disconnect(displayID: UInt32, identity: UUID, isBuiltIn: Bool = true,
+                           eligibleExternalIDs: Set<UInt32>,
                            stillRequested: () -> Bool = { true }) -> Bool {
         guard markerReadError == nil, record == nil, backend.isAvailable else { return false }
-        let target = BuiltInDisconnectRecord(displayID: displayID, identity: identity)
+        let target = BuiltInDisconnectRecord(displayID: displayID, identity: identity, isBuiltIn: isBuiltIn)
         guard canDisconnect(target, eligibleExternalIDs) else {
-            errorMessage = "Se necesita la integrada identificada y un monitor externo activo y visible."
+            errorMessage = isBuiltIn ? "Se necesita la integrada identificada y un monitor externo activo y visible."
+                                     : "Se necesita el monitor identificado y otra pantalla activa y visible."
             return false
         }
         if let watchdog {
-            guard watchdog.start(displayID: displayID, identity: identity) else {
-                errorMessage = "No se pudo iniciar el guardián de la pantalla integrada."
+            guard watchdog.start(displayID: displayID, identity: identity, isBuiltIn: isBuiltIn) else {
+                errorMessage = "No se pudo iniciar el guardián de la pantalla."
                 return false
             }
             guardArmed = true
@@ -206,7 +228,7 @@ public final class DisplayConnectionController {
             record = target
             errorMessage = nil
             if needsGuardRecovery {
-                if reconnect() { errorMessage = "La integrada se reconectó al detenerse su guardián." }
+                if reconnect() { errorMessage = "La pantalla se reconectó al detenerse su guardián." }
                 return false
             }
             return true
@@ -223,8 +245,34 @@ public final class DisplayConnectionController {
     private func canDisconnect(_ target: BuiltInDisconnectRecord, _ eligible: Set<UInt32>) -> Bool {
         guard let online = backend.onlineDisplayIDs() else { return false }
         return target.displayID != 0 && online.contains(target.displayID) &&
-            backend.isBuiltin(target.displayID) && backend.identity(target.displayID) == target.identity &&
-            online.contains { eligible.contains($0) && backend.kind($0) == .external && backend.isActive($0) }
+            isTarget(target.displayID, target) &&
+            online.contains { other in
+                guard other != target.displayID, eligible.contains(other), backend.isActive(other) else { return false }
+                let kind = backend.kind(other)
+                return target.isBuiltIn ? kind == .external : kind != .placeholder
+            }
+    }
+
+    /// The same physical display of the recorded kind, never a placeholder.
+    private func isTarget(_ id: UInt32, _ target: BuiltInDisconnectRecord) -> Bool {
+        backend.kind(id) == (target.isBuiltIn ? .builtIn : .external) && backend.identity(id) == target.identity
+    }
+
+    /// Drops the marker of an external monitor that macOS no longer lets us
+    /// enable, for example because its cable was removed while disabled. The
+    /// built-in panel is never forgotten: its marker is the only way back.
+    @discardableResult public func forgetExternal() -> Bool {
+        guard let target = record, !target.isBuiltIn else { return false }
+        do {
+            if let file { try file.remove(target, afterEnabling: {}) }
+            stopGuard()
+            record = nil
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
     }
 
     @discardableResult public func reconnect() -> Bool {
@@ -254,7 +302,7 @@ public final class DisplayConnectionController {
             // Never acknowledge the file until we successfully validated it.
             if enabled == nil { try? restore() }
             errorMessage = enabled == true
-                ? "La integrada se ha reactivado. Sigue pendiente borrar su marca privada. \(error.localizedDescription)"
+                ? "La pantalla se ha reactivado. Sigue pendiente borrar su marca privada. \(error.localizedDescription)"
                 : ConnectionError.couldNotReconnect.localizedDescription
         }
         return false
@@ -262,13 +310,13 @@ public final class DisplayConnectionController {
 
     /// An armed child has already checked the built-in UUID while it was online.
     /// If the marker became unreadable, its in-memory identity still permits rescue.
-    public func recoverFromGuard(displayID: UInt32, identity: UUID) -> Bool {
-        let target = BuiltInDisconnectRecord(displayID: displayID, identity: identity)
+    public func recoverFromGuard(displayID: UInt32, identity: UUID, isBuiltIn: Bool = true) -> Bool {
+        let target = BuiltInDisconnectRecord(displayID: displayID, identity: identity, isBuiltIn: isBuiltIn)
         if markerReadError != nil { return enable(target) }
         guard let record else {
             // The parent may die between READY and writing the marker. In that
             // window a still-online, active panel has not been disabled.
-            if backend.isBuiltin(displayID), backend.identity(displayID) == identity,
+            if isTarget(displayID, target),
                backend.onlineDisplayIDs()?.contains(displayID) == true, backend.isActive(displayID) { return true }
             return enable(target)
         }
@@ -279,13 +327,12 @@ public final class DisplayConnectionController {
     private func enable(_ target: BuiltInDisconnectRecord) -> Bool {
         guard let online = backend.onlineDisplayIDs() else {
             // An enumeration error does not establish that the old ID is free.
-            guard backend.isAvailable, backend.isBuiltin(target.displayID),
-                  backend.identity(target.displayID) == target.identity else { return false }
+            guard backend.isAvailable, isTarget(target.displayID, target) else { return false }
             return backend.setEnabled(displayID: target.displayID, enabled: true)
         }
         // Session end or a previous guard may already have restored the panel,
         // possibly under another ID. Never enable an ID now owned by an external.
-        let matches = online.filter { backend.isBuiltin($0) && backend.identity($0) == target.identity }
+        let matches = online.filter { isTarget($0, target) }
         if let id = matches.first {
             guard matches.count == 1 else { return false }
             // The original ID can still look active just after a disable. Issue
@@ -318,8 +365,8 @@ public final class DisplayConnectionController {
         case couldNotReconnect
         var errorDescription: String? {
             switch self {
-            case .couldNotDisconnect: return "No se pudo desconectar la integrada de forma segura en esta sesión."
-            case .couldNotReconnect: return "Pendiente de reconectar la pantalla integrada. Vuelve a intentarlo."
+            case .couldNotDisconnect: return "No se pudo desconectar la pantalla de forma segura en esta sesión."
+            case .couldNotReconnect: return "Pendiente de reconectar la pantalla. Vuelve a intentarlo."
             }
         }
     }
@@ -327,17 +374,19 @@ public final class DisplayConnectionController {
 
 private final class DemoConnectionBackend: DisplayConnectionBackend {
     var isAvailable: Bool { true }
-    private var connected = true
-    func onlineDisplayIDs() -> [UInt32]? { connected ? [1, 2] : [2] }
+    private let lock = NSLock()
+    private var disabled: Set<UInt32> = []
+    func onlineDisplayIDs() -> [UInt32]? { lock.withLock { [1, 2].filter { !disabled.contains($0) } } }
     func isBuiltin(_ id: UInt32) -> Bool { id == 1 }
     func vendor(_ id: UInt32) -> UInt32 { id == 1 ? 1552 : 19501 }
     func isActive(_ id: UInt32) -> Bool { onlineDisplayIDs()?.contains(id) == true }
     func identity(_ id: UInt32) -> UUID? {
-        id == 1 && connected ? DisplayConnectionController.demoBuiltInIdentity : nil
+        guard isActive(id) else { return nil }
+        return id == 1 ? DisplayConnectionController.demoBuiltInIdentity : DisplayConnectionController.demoExternalIdentity
     }
     func setEnabled(displayID: UInt32, enabled: Bool) -> Bool {
-        guard displayID == 1 else { return false }
-        connected = enabled
+        guard displayID == 1 || displayID == 2 else { return false }
+        lock.withLock { if enabled { disabled.remove(displayID) } else { disabled.insert(displayID) } }
         return true
     }
 }

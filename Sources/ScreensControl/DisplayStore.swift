@@ -101,8 +101,25 @@ struct DisplayItem: Identifiable, Sendable {
     private var reconnectRetryAt: TimeInterval?
     private var markerRetryDelay: TimeInterval = 2
     private var reconnectCompletions: [(Bool) -> Void] = []
-    private var connectedBuiltIn: DisplayItem?
+    /// The disabled display as it was while connected, whichever kind it is.
+    private var disconnectedSnapshot: DisplayItem?
+    private var pendingTarget: (id: UInt32, builtIn: Bool)?
     private var externalIDsBeforeConfiguration: Set<String>?
+    @Published private(set) var externalReconnectFailed = false
+    /// Turns a disabled external monitor back on at the first input after a pause.
+    @Published var wakeOnInputEnabled = false {
+        didSet {
+            guard wakeOnInputEnabled != oldValue else { return }
+            if !demo { defaults.set(wakeOnInputEnabled, forKey: "wakeOnInput") }
+            inputWake.reset()
+        }
+    }
+    private var inputWake = InputWake()
+    /// Off in the app. In the physical test of 6 December 2026 the external
+    /// monitor (Samsung LC34G55T) lost its signal and did not light up again
+    /// until its power supply was unplugged. Only simulated tests turn this on.
+    let allowExternalDisconnect: Bool
+    private let inputIdle: () -> TimeInterval
 
     var controlsBlocked: Bool { disconnectRequest != nil || reconnecting || restoring || checkingRecovery || pendingRecovery != nil || shuttingDown || safetyRecoveryInProgress }
 
@@ -121,8 +138,14 @@ struct DisplayItem: Identifiable, Sendable {
     init(demo: Bool, trial: BuiltInDisconnectTrial = BuiltInDisconnectTrial(),
          topology: DisplayConnectionBackend? = nil, drawableDisplays: (() -> [DisplayItem])? = nil,
          connection: DisplayConnectionController? = nil,
-         connectionNow: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+         connectionNow: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         inputIdle: (() -> TimeInterval)? = nil, allowExternalDisconnect: Bool = false) {
         self.demo = demo
+        self.allowExternalDisconnect = allowExternalDisconnect
+        // Read-only: seconds since any keyboard, trackpad or mouse event.
+        self.inputIdle = inputIdle ?? {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        }
         self.trial = trial
         self.topology = topology ?? (demo ? DisplayConnectionController.makeDemoBackend() : CoreGraphicsConnectionBackend())
         self.drawableDisplays = drawableDisplays ?? { demo ? Self.demoDisplays : Self.systemDrawableDisplays() }
@@ -131,6 +154,7 @@ struct DisplayItem: Identifiable, Sendable {
         session = HardwareSession(persistenceEnabled: !demo, connection: connection)
         checkingRecovery = !demo
         defaults = demo ? UserDefaults(suiteName: "app.screenscontrol.demo")! : .standard
+        wakeOnInputEnabled = !demo && defaults.bool(forKey: "wakeOnInput")
         if let data = defaults.data(forKey: "customPresets"),
            let saved = try? JSONDecoder().decode([DisplayPreset].self, from: data) {
             presets += saved.map { DisplayPreset(id: $0.id, name: $0.name, settings: $0.settings.normalized()) }
@@ -159,7 +183,9 @@ struct DisplayItem: Identifiable, Sendable {
             let recovery = hardware.pendingRecovery
             let mustRecover = BuiltInDisconnectPolicy.requiresReconnect(.startup,
                 hasMarker: connection.record != nil || connection.markerReadError != nil, hasOnlineExternal: false)
-            let recovered = !mustRecover || connection.reconnect()
+            // A new session already shows every monitor. An external that can
+            // no longer be enabled must not leave a marker that blocks the app.
+            let recovered = !mustRecover || connection.reconnect() || connection.forgetExternal()
             let state = ConnectionState(connection)
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -177,6 +203,12 @@ struct DisplayItem: Identifiable, Sendable {
     func index(_ id: UInt32) -> Int? { displays.firstIndex { $0.id == id } }
 
     func enableBrightnessRecovery() { onEnableBrightnessRecovery?() }
+    /// The password prompt after display sleep is a macOS security setting.
+    /// The app only opens its pane; the user decides there.
+    func openLockScreenSettings() {
+        guard !demo, let url = URL(string: "x-apple.systempreferences:com.apple.Lock-Screen-Settings.extension") else { return }
+        NSWorkspace.shared.open(url)
+    }
     func openBrightnessRecoverySettings() { BrightnessRecoveryKeyMonitor.openInputMonitoringSettings() }
 
     func emergencyRecoverDisplays() {
@@ -229,7 +261,12 @@ struct DisplayItem: Identifiable, Sendable {
     }
 
     private func currentExternalIDs() -> Set<String> {
-        Set(onlineExternalDisplayIDs().map { topology.identity($0)?.uuidString ?? "external-\($0)" })
+        var ids = Set(onlineExternalDisplayIDs().map { topology.identity($0)?.uuidString ?? "external-\($0)" })
+        // A monitor this app disabled is still plugged in. Its absence from the
+        // online list must not count as a cable cycle of the rescue sequence.
+        if let record = connectionRecord, !record.isBuiltIn { ids.insert(record.identity.uuidString) }
+        else if let pending = pendingTarget, !pending.builtIn, let identity = disconnectedSnapshot?.stableID { ids.insert(identity) }
+        return ids
     }
 
     private func onlineExternalDisplayIDs() -> [UInt32] {
@@ -241,7 +278,8 @@ struct DisplayItem: Identifiable, Sendable {
             guard kind == .external else { return kind }
             // The built-in classification and UUID can momentarily disappear
             // before the old ID leaves the list. A new UUID is a different panel.
-            let known = connectionRecord?.displayID == id ? connectionRecord?.identity.uuidString :
+            let record = connectionRecord.flatMap { $0.isBuiltIn ? $0 : nil }
+            let known = record?.displayID == id ? record?.identity.uuidString :
                 displays.first { $0.builtIn && $0.id == id }?.stableID
             guard let known else { return .external }
             if let current = topology.identity(id), current.uuidString != known { return .external }
@@ -328,7 +366,7 @@ struct DisplayItem: Identifiable, Sendable {
             displays = snapshots.map { item in
                 previous.first { $0.id == item.id && $0.stableID == item.stableID } ?? item
             }
-            includeDisconnectedBuiltIn()
+            includeDisconnectedDisplay()
             if !displays.contains(where: { $0.id == selectedID }) { selectedID = displays.first?.id }
             status = "Demostración activa · los controles no modifican hardware"
             return
@@ -373,7 +411,7 @@ struct DisplayItem: Identifiable, Sendable {
                     result.suspended = item.powerState == 1 ? false : old.suspended
                     return result
                 }
-                self.includeDisconnectedBuiltIn()
+                self.includeDisconnectedDisplay()
                 if !self.displays.contains(where: { $0.id == self.selectedID }) { self.selectedID = self.displays.first?.id }
                 self.loading = false
                 self.status = current.isEmpty ? "No hay pantallas accesibles en esta sesión de macOS" : "\(current.count) pantalla\(current.count == 1 ? "" : "s") detectada\(current.count == 1 ? "" : "s")"
@@ -915,7 +953,7 @@ struct DisplayItem: Identifiable, Sendable {
         var externalSettings = DisplaySettings(); externalSettings.brightness = 0.65
         return [
             DisplayItem(id: 1, stableID: DisplayConnectionController.demoBuiltInIdentity.uuidString, name: "Pantalla del MacBook", builtIn: true, isMain: true, resolution: "3024 × 1964", backend: .apple, gammaSupported: true, settings: internalSettings),
-            DisplayItem(id: 2, stableID: "demo-external", name: "Monitor de escritorio", builtIn: false, isMain: false, resolution: "3840 × 2160", backend: .ddc, gammaSupported: true, settings: externalSettings, contrast: 0.7, volume: 0.35, input: 0x0F, powerSupported: true)
+            DisplayItem(id: 2, stableID: DisplayConnectionController.demoExternalIdentity.uuidString, name: "Monitor de escritorio", builtIn: false, isMain: false, resolution: "3840 × 2160", backend: .ddc, gammaSupported: true, settings: externalSettings, contrast: 0.7, volume: 0.35, input: 0x0F, powerSupported: true)
         ]
     }
 }
@@ -935,10 +973,25 @@ private struct ConnectionState: Sendable {
 }
 
 extension DisplayStore {
-    /// An external must still be the display for which we know the blackout and DDC state.
-    private var eligibleExternals: [(id: UInt32, state: BuiltInDisconnectPolicy.External)] {
-        let online = Set(onlineExternalDisplayIDs())
-        return displays.filter { !$0.builtIn && online.contains($0.id) }.map { display in
+    private typealias Target = (id: UInt32, builtIn: Bool)
+
+    private var currentTarget: Target? {
+        if let record = connectionRecord { return (record.displayID, record.isBuiltIn) }
+        return pendingTarget
+    }
+
+    /// The displays that would keep showing an image without `target`. They must
+    /// still be the displays for which we know the blackout and DDC state.
+    private func remainingDisplays(for target: Target) -> [(id: UInt32, state: BuiltInDisconnectPolicy.External)] {
+        let online: Set<UInt32>
+        if target.builtIn { online = Set(onlineExternalDisplayIDs()) }
+        else {
+            online = Set((topology.onlineDisplayIDs() ?? drawableDisplays().map(\.id))
+                .filter { topology.kind($0) != .placeholder })
+        }
+        return displays.filter {
+            $0.id != target.id && !$0.disconnected && (!target.builtIn || !$0.builtIn) && online.contains($0.id)
+        }.map { display in
             let samePanel = demo || topology.identity(display.id)?.uuidString == display.stableID
             let active = topology.isActive(display.id)
             let ddcAsleep = display.powerState.map { (2...5).contains($0) } ?? false
@@ -947,51 +1000,110 @@ extension DisplayStore {
         }
     }
 
+    private func visibleRemainingIDs(for target: Target) -> Set<UInt32> {
+        Set(remainingDisplays(for: target).compactMap { $0.state.isVisible ? $0.id : nil })
+    }
+
+    /// The screens that can show the trial notice: those left for the display
+    /// that is disconnected, or for the built-in panel before any disconnection.
     var visibleDisconnectExternalIDs: Set<UInt32> {
-        Set(eligibleExternals.compactMap { $0.state.isVisible ? $0.id : nil })
+        if let target = currentTarget { return visibleRemainingIDs(for: target) }
+        guard let panel = displays.first(where: \.builtIn) else { return [] }
+        return visibleRemainingIDs(for: (panel.id, true))
+    }
+
+    var disconnectedDisplay: DisplayItem? { displays.first(where: \.disconnected) }
+    var disconnectedIsBuiltIn: Bool { currentTarget?.builtIn ?? true }
+    var disconnectedTitle: String {
+        guard let record = connectionRecord, !record.isBuiltIn else { return "Pantalla integrada desconectada" }
+        return "\(disconnectedSnapshot?.name ?? "Monitor externo") desconectado"
+    }
+
+    func disconnectBlockedReason(for display: DisplayItem) -> String? {
+        if shuttingDown { return "La app está restaurando las pantallas para salir." }
+        if reconnecting || disconnectRequest != nil { return "Se está cambiando la conexión de una pantalla." }
+        if let record = connectionRecord {
+            let same = record.displayID == display.id || record.identity.uuidString == display.stableID
+            return same ? nil : "Ya hay otra pantalla desconectada. Reconéctala primero."
+        }
+        if let markerReadError { return "No se puede leer la marca de desconexión. \(markerReadError)" }
+        if !display.builtIn && !allowExternalDisconnect {
+            return "Desactivado: en la prueba real el monitor no volvió a encenderse."
+        }
+        let asleep = displaysSleepEnabled || (!demo && displaySleep.displaysAreAsleep)
+        let remaining = remainingDisplays(for: (display.id, display.builtIn)).map(\.state)
+        let reason = display.builtIn
+            ? BuiltInDisconnectPolicy.blockedReason(isBuiltIn: true, isAvailable: connectionAvailable,
+                externals: remaining, displaysAsleep: asleep, controlsBlocked: controlsBlocked || loading,
+                recoveryPending: pendingRecovery != nil, shuttingDown: shuttingDown)
+            : BuiltInDisconnectPolicy.externalBlockedReason(isExternal: topology.kind(display.id) == .external,
+                isAvailable: connectionAvailable, remaining: remaining, displaysAsleep: asleep,
+                controlsBlocked: controlsBlocked || loading, recoveryPending: pendingRecovery != nil,
+                shuttingDown: shuttingDown)
+        if let reason { return reason }
+        guard UUID(uuidString: display.stableID) != nil else { return "Falta la identidad de la pantalla." }
+        return nil
     }
 
     var builtInDisconnectBlockedReason: String? {
+        if let panel = displays.first(where: \.builtIn) { return disconnectBlockedReason(for: panel) }
         if shuttingDown { return "La app está restaurando las pantallas para salir." }
-        if reconnecting || disconnectRequest != nil { return "Se está cambiando la conexión de la integrada." }
-        if connectionRecord != nil { return nil }
-        if let markerReadError { return "No se puede leer la marca de la integrada. \(markerReadError)" }
-        let builtIn = displays.first { $0.builtIn }
-        let reason = BuiltInDisconnectPolicy.blockedReason(isBuiltIn: builtIn != nil, isAvailable: connectionAvailable,
-            externals: eligibleExternals.map(\.state), displaysAsleep: displaysSleepEnabled || (!demo && displaySleep.displaysAreAsleep),
-            controlsBlocked: controlsBlocked || loading, recoveryPending: pendingRecovery != nil, shuttingDown: shuttingDown)
-        if let reason { return reason }
-        guard let builtIn, UUID(uuidString: builtIn.stableID) != nil else { return "Falta la identidad de la integrada." }
-        return nil
+        if connectionRecord != nil { return "Ya hay otra pantalla desconectada. Reconéctala primero." }
+        return BuiltInDisconnectPolicy.blockedReason(isBuiltIn: false, isAvailable: connectionAvailable,
+            externals: [], displaysAsleep: false, controlsBlocked: false, recoveryPending: false, shuttingDown: false)
+    }
+
+    /// The external monitor that the shortcut and the quick switch act upon.
+    var externalDisconnectTarget: DisplayItem? {
+        if let disconnected = disconnectedDisplay, !disconnected.builtIn { return disconnected }
+        let externals = displays.filter { !$0.builtIn && !$0.disconnected && topology.kind($0.id) == .external }
+        return externals.first { $0.id == selectedID } ?? externals.first
     }
 
     func toggleBuiltInDisconnect() { setBuiltInDisconnected(connectionRecord == nil) }
 
+    func toggleExternalDisconnect() {
+        if connectionRecord != nil { setBuiltInDisconnected(false); return }
+        guard allowExternalDisconnect else { return }
+        guard let target = externalDisconnectTarget else { error = "No hay ningún monitor externo conectado."; return }
+        setDisplayDisconnected(target, true)
+    }
+
+    /// `false` reconnects whichever display is disconnected.
     func setBuiltInDisconnected(_ disconnected: Bool) {
         if !disconnected {
             reconnectIfNeeded(.restore) { self.refresh(clearError: $0) }
             return
         }
-        if let reason = builtInDisconnectBlockedReason { error = reason; return }
-        guard connectionRecord == nil, let panel = displays.first(where: { $0.builtIn }),
+        guard let panel = displays.first(where: \.builtIn) else { error = builtInDisconnectBlockedReason; return }
+        setDisplayDisconnected(panel, true)
+    }
+
+    func setDisplayDisconnected(_ display: DisplayItem, _ disconnected: Bool) {
+        if !disconnected { setBuiltInDisconnected(false); return }
+        if let reason = disconnectBlockedReason(for: display) { error = reason; return }
+        guard connectionRecord == nil,
+              let panel = displays.first(where: { $0.id == display.id && $0.stableID == display.stableID && !$0.disconnected }),
               let identity = UUID(uuidString: panel.stableID) else { return }
         // Resolve a pending dark preview while writes are still possible. A
         // failed rescue keeps its retry and never proceeds to disconnection.
         if darkAdjustments[panel.id] != nil {
-            revertDarkAdjustment(panel.id) { [weak self] in self?.setBuiltInDisconnected(true) }
+            revertDarkAdjustment(panel.id) { [weak self] in self?.setDisplayDisconnected(panel, true) }
             return
         }
-        let eligible = visibleDisconnectExternalIDs
+        let target: Target = (panel.id, panel.builtIn)
+        let eligible = visibleRemainingIDs(for: target)
         let request = Progress(totalUnitCount: 1)
         disconnectRequest = request
+        pendingTarget = target
         let initialExternals = currentExternalIDs()
         externalIDsBeforeConfiguration = initialExternals
-        connectedBuiltIn = panel
+        disconnectedSnapshot = panel
         if !demo { blackout.restore(panel.id) }
         if let i = index(panel.id) {
             displays[i].blackedOut = false
             displays[i].blackoutHasTimeout = false
-            connectedBuiltIn = displays[i]
+            disconnectedSnapshot = displays[i]
         }
         cancelDarkAdjustments(panel.id)
         for key in buffers.keys.filter({ $0.hasPrefix("\(panel.id)-") }) {
@@ -999,30 +1111,37 @@ extension DisplayStore {
             buffers[key]?.cancelPending()
             revisions.removeValue(forKey: key)
         }
-        lastSourceBrightness = nil
+        if panel.builtIn { lastSourceBrightness = nil }
         session.performConnection { [weak self] connection, hardware in
             let recovery = hardware.pendingRecovery
             let success = recovery == nil && !request.isCancelled &&
-                connection.disconnect(displayID: panel.id, identity: identity, eligibleExternalIDs: eligible,
-                                      stillRequested: { !request.isCancelled })
+                connection.disconnect(displayID: panel.id, identity: identity, isBuiltIn: panel.builtIn,
+                                      eligibleExternalIDs: eligible, stillRequested: { !request.isCancelled })
             let state = ConnectionState(connection)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.disconnectRequest = nil
+                self.pendingTarget = nil
                 if let recovery { self.pendingRecovery = recovery }
                 self.applyConnectionState(state, success: success)
                 if success && !self.reconnecting {
                     self.trial.begin()
                     self.disconnectTrialSeconds = self.trial.secondsRemaining
-                    self.externalDisplayRecovery.arm(connectedExternalIDs: initialExternals)
-                    _ = self.externalDisplayRecovery.observe(connectedExternalIDs: self.currentExternalIDs())
-                    self.recoveryCycles = 0
-                    self.recoveryExpiry?.invalidate()
-                    self.status = "Pantalla integrada desconectada"
+                    self.inputWake.reset()
+                    // With the marker stored, the disabled external stays in the set.
+                    self.externalDisconnectArm(initialExternals)
+                    self.status = panel.builtIn ? "Pantalla integrada desconectada" : "\(panel.name) desconectado"
                     self.reconnectIfNeeded(.topologyChange)
                 }
             }
         }
+    }
+
+    private func externalDisconnectArm(_ initialExternals: Set<String>) {
+        externalDisplayRecovery.arm(connectedExternalIDs: initialExternals)
+        _ = externalDisplayRecovery.observe(connectedExternalIDs: currentExternalIDs())
+        recoveryCycles = 0
+        recoveryExpiry?.invalidate()
     }
 
     func confirmBuiltInDisconnect() {
@@ -1031,12 +1150,35 @@ extension DisplayStore {
         disconnectTrialSeconds = trial.secondsRemaining
     }
 
+    /// Drops an external monitor that can no longer be enabled, without touching displays.
+    func forgetDisconnectedExternal() {
+        guard connectionRecord?.isBuiltIn == false, !reconnecting, !shuttingDown else { return }
+        session.performConnection { [weak self] connection, _ in
+            let success = connection.forgetExternal()
+            let state = ConnectionState(connection)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.applyConnectionState(state, success: success)
+                if success { self.status = "Monitor olvidado · vuelve a enchufarlo si sigue apagado" }
+                self.refresh(clearError: success)
+            }
+        }
+    }
+
+    /// Whether a real display other than the disconnected one is still present.
+    private func hasRemainingDisplay(_ externalIDs: Set<String>?) -> Bool {
+        if let target = currentTarget, !target.builtIn {
+            let online = topology.onlineDisplayIDs() ?? drawableDisplays().map(\.id)
+            return online.contains { $0 != target.id && topology.kind($0) != .placeholder }
+        }
+        return !(externalIDs?.isEmpty ?? onlineExternalDisplayIDs().isEmpty)
+    }
+
     private func reconnectIfNeeded(_ event: BuiltInDisconnectPolicy.Event, externalIDs: Set<String>? = nil,
                                    completion: ((Bool) -> Void)? = nil) {
         let possibleMarker = connectionRecord != nil || disconnectRequest != nil || checkingRecovery || markerReadError != nil
         guard possibleMarker, BuiltInDisconnectPolicy.requiresReconnect(event, hasMarker: true,
-            hasOnlineExternal: (event == .wake || event == .topologyChange) &&
-                !(externalIDs?.isEmpty ?? onlineExternalDisplayIDs().isEmpty)) else {
+            hasOnlineExternal: (event == .wake || event == .topologyChange) && hasRemainingDisplay(externalIDs)) else {
             completion?(true)
             return
         }
@@ -1044,6 +1186,7 @@ extension DisplayStore {
         if let completion { reconnectCompletions.append(completion) }
         guard !reconnecting else { return }
         reconnecting = true
+        let wasBuiltIn = disconnectedIsBuiltIn
         externalIDsBeforeConfiguration = externalIDs ?? currentExternalIDs()
         session.performConnection { [weak self] connection, _ in
             let success = connection.reconnect()
@@ -1053,7 +1196,7 @@ extension DisplayStore {
                 self.reconnecting = false
                 self.applyConnectionState(state, success: success)
                 if success {
-                    self.status = "Pantalla integrada reconectada"
+                    self.status = wasBuiltIn ? "Pantalla integrada reconectada" : "Monitor externo reconectado"
                     if !self.displaysSleepEnabled {
                         if event == .topologyChange || event == .wake {
                             self.expireExternalRecoveryAfterWake()
@@ -1073,13 +1216,14 @@ extension DisplayStore {
         markerReadError = state.markerReadError
         if let message = state.markerReadError ?? (success ? nil : state.error) { error = message }
         if state.record != nil || state.markerReadError != nil {
-            includeDisconnectedBuiltIn()
+            includeDisconnectedDisplay()
             if !success {
                 // A dying guard can briefly hold the directory lock during startup.
                 // Retry a secure read, with backoff for persistently unreadable files.
                 let delay = state.record == nil ? markerRetryDelay : 2
                 reconnectRetryAt = connectionNow() + delay
                 markerRetryDelay = min(60, delay * 2)
+                if state.record?.isBuiltIn == false { externalReconnectFailed = true }
             }
             if connectionTimer == nil {
                 nextExternalCheck = connectionNow() + 2
@@ -1096,28 +1240,31 @@ extension DisplayStore {
             disconnectTrialSeconds = nil
             reconnectRetryAt = nil
             markerRetryDelay = 2
+            externalReconnectFailed = false
+            inputWake.reset()
             if let i = displays.firstIndex(where: { $0.disconnected }) {
-                if let connectedBuiltIn { displays[i] = connectedBuiltIn }
+                if let disconnectedSnapshot { displays[i] = disconnectedSnapshot }
                 else {
                     // After startup recovery there may be no probe yet. Keep the
                     // UUID available to an emergency restore queued behind enable.
-                    displays[i].name = "Pantalla integrada"
+                    displays[i].name = displays[i].builtIn ? "Pantalla integrada" : "Monitor externo"
                     displays[i].disconnected = false
                 }
             }
-            connectedBuiltIn = nil
+            disconnectedSnapshot = nil
         }
     }
 
-    private func includeDisconnectedBuiltIn() {
+    private func includeDisconnectedDisplay() {
         guard let record = connectionRecord else { return }
-        var panel = connectedBuiltIn ?? DisplayItem(id: record.displayID, stableID: record.identity.uuidString,
-            name: "Pantalla integrada", builtIn: true, isMain: false, resolution: "", backend: .apple,
+        var panel = disconnectedSnapshot ?? DisplayItem(id: record.displayID, stableID: record.identity.uuidString,
+            name: record.isBuiltIn ? "Pantalla integrada" : "Monitor externo", builtIn: record.isBuiltIn,
+            isMain: false, resolution: "", backend: record.isBuiltIn ? .apple : .software,
             gammaSupported: false, settings: DisplaySettings())
-        panel.name = "Pantalla integrada · desconectada"
+        panel.name = record.isBuiltIn ? "Pantalla integrada · desconectada" : "\(panel.name) · desconectado"
         panel.disconnected = true
         displays.removeAll { $0.id == record.displayID || $0.stableID == panel.stableID }
-        displays.insert(panel, at: 0)
+        if record.isBuiltIn { displays.insert(panel, at: 0) } else { displays.append(panel) }
     }
 
     func tickConnection() {
@@ -1131,14 +1278,19 @@ extension DisplayStore {
         trial.reconnectIfExpired { setBuiltInDisconnected(false) }
         guard !reconnecting else { return }
         let now = connectionNow()
-        if connectionRecord != nil && now >= nextExternalCheck {
+        if let record = connectionRecord, now >= nextExternalCheck {
             nextExternalCheck = now + 2
-            if onlineExternalDisplayIDs().isEmpty {
+            if !hasRemainingDisplay(nil) {
                 // Treat a missed notification as the same observed removal, including
                 // the two-cycle rescue sequence and refresh after reconnection.
-                handleDisplayTopologyChange([])
+                handleDisplayTopologyChange(record.isBuiltIn ? [] : currentExternalIDs())
                 return
             }
+        }
+        if wakeOnInputEnabled, connectionRecord?.isBuiltIn == false, seconds == nil,
+           inputWake.observe(idle: inputIdle()) {
+            setBuiltInDisconnected(false)
+            return
         }
         guard !guardCheckPending else { return }
         guardCheckPending = true

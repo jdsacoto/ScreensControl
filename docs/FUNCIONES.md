@@ -1,4 +1,4 @@
-# Inventario y plan de funciones de ScreensControl 0.8.2
+# Inventario y plan de funciones de ScreensControl 0.8.3
 
 Referencia funcional revisada el 21 de octubre de 2026. Proyecto propio para uso personal, con interfaz y código independientes. V1 identifica funciones presentes en el código de esta entrega; su compatibilidad física depende del equipo y debe verificarse por monitor. V2 y V3 son objetivos pendientes. No implica compatibilidad universal ni paridad con Lunar.
 
@@ -67,6 +67,10 @@ El aviso aparece centrado en el tercio superior del área útil de un externo vi
 | Recuperación | Dos ciclos completos de desconectar/reconectar monitor externo | V1 | Observar monitores sin identificar el cable, ignorar duplicados y renumeraciones; despertar/restaurar tras el segundo ciclo; prueba física pendiente |
 | Recuperación | Tres pulsaciones de subir brillo en dos segundos | V1 | Observador pasivo, permiso explícito de entrada, contar DOWN/UP distintos e ignorar autorepeat; informar si falta autorización |
 | Energía | Switch Mostrar imagen por monitor | V1 | Negro reversible por clic/Escape/atajo; última visible recupera en 60 segundos, otras pueden permanecer ocultas; no apaga retroiluminación |
+| Energía | Desconexión real de un monitor externo (0.8.3) | Desactivada | Programada y cubierta con pantallas simuladas, pero la app no la ofrece: en la prueba física el Samsung LC34G55T no volvió a dar imagen hasta desenchufar su fuente de alimentación. No reactivar sin una forma comprobada de despertar el monitor. |
+| Energía | Encender el monitor desconectado con teclado, trackpad o ratón (0.8.3) | Desactivada | Depende de la desconexión del monitor externo. |
+| Energía | Mac activo con la tapa cerrada (0.8.3) | V1 | `pmset disablesleep` mediante un único proceso con privilegios que siempre devuelve el reposo normal. Corte con batería ≤ 20 % o estado térmico grave. Probado físicamente el 7 de diciembre de 2026: tapa cerrada más de 2 minutos sin reposo; reposo normal al apagar, salir o forzar el cierre. Cortes por batería y temperatura sólo con pruebas automáticas. |
+| Interfaz | Panel superior en pestañas Imagen · Apagar · Más (0.8.3) | V1 | Revisado con capturas en modo demostración. |
 | Energía | Desconexión real de la integrada y reconexión automática | V1 | Exigir un externo visible para desconectar. Con la marca presente, solicitar la reconexión al desaparecer el último externo real, aunque macOS muestre una pantalla de relleno. Retirada del cable comprobada físicamente en 0.8.2; despertar del reposo pendiente. |
 | Perfiles | Guardar y aplicar perfiles locales por pantalla | V1 | Ambos paneles marcan el perfil activo durante la sesión. «Sin perfil» recupera el brillo, la temperatura, el RGB y la atenuación anteriores al primer perfil. Un ajuste manual o borrar el perfil activo conserva los valores actuales. |
 | Sincronización | Copiar el porcentaje de brillo de la integrada a los externos | V1 | Activación voluntaria; sin curvas perceptuales ni equivalencia en nits |

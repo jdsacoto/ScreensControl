@@ -95,3 +95,32 @@ func XCTAssertNil<T>(
     let value = actual()
     PortableTests.assert(value == nil, message: "Expected nil, received \(String(describing: value))", file: file, line: line)
 }
+
+func XCTAssertNotNil<T>(
+    _ expression: @autoclosure () throws -> T?, _ message: @autoclosure () -> String = "",
+    file: StaticString = #filePath, line: UInt = #line
+) {
+    let value = try? expression()
+    PortableTests.assert(value.flatMap { $0 } != nil, message: "XCTAssertNotNil failed. \(message())", file: file, line: line)
+}
+
+func XCTAssertThrowsError<T>(
+    _ expression: @autoclosure () throws -> T, _ message: @autoclosure () -> String = "",
+    file: StaticString = #filePath, line: UInt = #line
+) {
+    var threw = false
+    do { _ = try expression() } catch { threw = true }
+    PortableTests.assert(threw, message: "XCTAssertThrowsError failed. \(message())", file: file, line: line)
+}
+
+struct PortableUnwrapError: Error {}
+
+func XCTUnwrap<T>(
+    _ expression: @autoclosure () throws -> T?, _ message: @autoclosure () -> String = "",
+    file: StaticString = #filePath, line: UInt = #line
+) throws -> T {
+    let value = try expression()
+    PortableTests.assert(value != nil, message: "XCTUnwrap failed. \(message())", file: file, line: line)
+    guard let value else { throw PortableUnwrapError() }
+    return value
+}

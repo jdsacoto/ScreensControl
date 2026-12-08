@@ -19,15 +19,14 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 header
                 SafetyNoticesView().padding(.horizontal, 28)
-                globalPowerCard
-                    .padding(.horizontal, 28).padding(.top, 18).padding(.bottom, 4)
                 if let display = store.selected {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 20) {
                             if store.demo { demoBanner }
+                            globalPowerCard
                             displayHero(display)
-                            if display.builtIn {
-                                BuiltInDisconnectControl(display: display)
+                            if display.builtIn || display.disconnected || store.allowExternalDisconnect {
+                                DisconnectControl(display: display)
                                     .padding(20).background(card, in: RoundedRectangle(cornerRadius: 14))
                             }
                             Group {
@@ -42,6 +41,7 @@ struct ContentView: View {
                         .padding(28)
                     }
                 } else {
+                    globalPowerCard.padding(.horizontal, 28).padding(.top, 18)
                     emptyState
                 }
                 footer
@@ -108,12 +108,12 @@ struct ContentView: View {
                 Divider().overlay(.white.opacity(0.04))
                 HStack { Image(systemName: "link"); Text("Sincronizar brillo"); Spacer(); Toggle("Sincronizar brillo", isOn: $store.syncEnabled).labelsHidden().toggleStyle(.switch).controlSize(.mini).disabled(!store.hasSyncSource) }
                     .font(.system(size: 11))
-                Text(store.displays.contains(where: \.disconnected) ? "La sincronización está en pausa mientras la integrada está desconectada." :
+                Text(store.displays.contains(where: { $0.disconnected && $0.builtIn }) ? "La sincronización está en pausa mientras la integrada está desconectada." :
                      (store.hasSyncSource ? "Los monitores siguen el brillo de la pantalla del MacBook." : "Necesita una pantalla integrada con brillo nativo."))
                     .font(.system(size: 10)).foregroundStyle(muted).lineSpacing(3)
                 Divider().overlay(.white.opacity(0.04))
                 Button { ui.showInfo = true } label: { Label("Compatibilidad y atajos", systemImage: "info.circle").font(.system(size: 11)) }.buttonStyle(.plain).foregroundStyle(muted)
-                HStack { Text("v0.8.2 (11) · PERSONAL").tracking(1.4); Spacer(); Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5); Text("Local") }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
+                HStack { Text("v0.8.3 (12) · PERSONAL").tracking(1.4); Spacer(); Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5); Text("Local") }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
             }.padding(20).background(Color.black.opacity(0.12))
         }.background(Color.black.opacity(0.14))
     }
@@ -182,6 +182,10 @@ struct ContentView: View {
             .accessibilityLabel("Apagar todas las pantallas y mantener el Mac activo")
             Text("Apaga la iluminación en 2 s y mantiene el Mac trabajando. Para recuperar: teclado/ratón o desconectar y reconectar el monitor externo dos veces.")
                 .font(.system(size: 10)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            Button("¿Te pide la contraseña al volver? Cámbialo en Ajustes…") { store.openLockScreenSettings() }
+                .buttonStyle(.link).font(.system(size: 10))
+            Divider().overlay(Color.white.opacity(0.04))
+            LidAwakeControl()
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "display").font(.system(size: 12)).foregroundStyle(accent)
                 VStack(alignment: .leading, spacing: 4) {
@@ -213,7 +217,7 @@ struct ContentView: View {
                     Button("Activar tecla de recuperación") { store.enableBrightnessRecovery() }
                     Button("Permiso de teclado") { store.openBrightnessRecoverySettings() }
                         .buttonStyle(.link)
-                }.font(.system(size: 10))
+                }.font(.system(size: 10)).controlSize(.small)
                 Text("macOS requiere Monitorización de entrada. Sólo se observa la tecla de brillo.")
                     .font(.system(size: 9)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
             } else if store.brightnessRecoveryStatus == .unavailable {
