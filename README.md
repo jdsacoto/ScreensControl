@@ -151,4 +151,6 @@ La compilación y las pruebas de cálculo/protocolo no demuestran compatibilidad
 
 `ScreenCore` contiene ajustes y transformaciones puras; `ScreenHardware` encapsula brillo, gamma y DDC; `ScreensControl` contiene la interfaz, sincronización, recuperación y acceso desde la barra de menú. La sesión y la detección de pantallas se inician con la app y continúan aunque la ventana grande esté cerrada.
 
-Licencias de terceros: [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
+## Licencia
+
+ScreensControl se distribuye con la [licencia MIT](LICENSE). El transporte DDC adapta código de m1ddc, también con licencia MIT; su atribución está en [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
