@@ -1,6 +1,6 @@
 # Instalar ScreensControl
 
-La versión 0.8.2 está publicada como `ScreensControl-0.8.2-AppleSilicon.dmg` en la [release privada v0.8.2](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.2) y se instala sin compilar. Las versiones anteriores siguen disponibles en las releases. Necesitas una cuenta de GitHub con acceso al repositorio. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
+La versión 0.8.3 está publicada como `ScreensControl-0.8.3-AppleSilicon.dmg` en la [release privada v0.8.3](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.3) y se instala sin compilar. Las versiones anteriores siguen disponibles en las releases. Necesitas una cuenta de GitHub con acceso al repositorio. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
 
 El repositorio también conserva los scripts, las pruebas y la documentación. [Repositorio jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl)
 
@@ -33,6 +33,8 @@ Conserva la app en la misma ubicación después de activar el inicio de sesión.
 ## Permisos y recuperación
 
 Para la recuperación opcional con tres pulsaciones de subir brillo, utiliza **Activar tecla de recuperación** y autoriza ScreensControl en **Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada**. El permiso se concede en cada Mac. Sustituir la app por otra compilación con firma ad hoc puede requerir revalidarlo; comprueba el estado de la app antes de confiar en esa recuperación.
+
+El modo **Mac activo con la tapa cerrada** pide tu contraseña de administrador en el diálogo de macOS cada vez que lo enciendes. No instala ningún servicio: el proceso con privilegios termina al apagar el switch o al cerrarse la app, y devuelve el reposo normal.
 
 La escucha es pasiva y no sustituye las teclas de brillo para controlar monitores externos. La recuperación puede verse limitada por la pantalla bloqueada, Entrada segura o un teclado que envíe F2 en vez del evento de brillo. Los detalles y las otras vías de recuperación están en el [README](../README.md#uso-y-recuperación).
 

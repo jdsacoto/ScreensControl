@@ -36,7 +36,7 @@ Las pruebas de protocolo, persistencia y procesos simulados no sustituyen las pr
 
 ## Descargar e instalar
 
-Descarga `ScreensControl-0.8.2-AppleSilicon.dmg` de la [release privada v0.8.2](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.2) para instalar sin compilador ni herramientas de desarrollo. El instalador requiere un Mac con Apple Silicon (arm64) y acceso al repositorio. El ejecutable declara macOS 13.0 como mínimo. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
+Descarga `ScreensControl-0.8.3-AppleSilicon.dmg` de la [release privada v0.8.3](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.3) para instalar sin compilador ni herramientas de desarrollo. El instalador requiere un Mac con Apple Silicon (arm64) y acceso al repositorio. El ejecutable declara macOS 13.0 como mínimo. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
 
 1. Si ya hay otra copia abierta, desactiva **Abrir al iniciar sesión** si está activo y elige **Salir y restaurar** antes de reemplazarla. Configura el inicio automático desde la copia que conservarás en Aplicaciones.
 2. Descarga y abre el DMG; arrastra **ScreensControl.app** a **Aplicaciones**.
