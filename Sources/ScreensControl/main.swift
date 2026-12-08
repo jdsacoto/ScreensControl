@@ -56,7 +56,7 @@ if arguments.contains("--display-guard") {
                     "input": probe.input != nil, "power": probe.power != nil]
         }
     }
-    let report: [String: Any] = ["app": "ScreensControl", "version": "0.8.3", "build": 12, "readOnly": true,
+    let report: [String: Any] = ["app": "ScreensControl", "version": "0.8.3", "build": 13, "readOnly": true,
                                 "builtInDisconnect": CoreGraphicsConnectionBackend().isAvailable,
                                 "macOS": ProcessInfo.processInfo.operatingSystemVersionString, "displayEnumeration": enumeration.rawValue, "displays": screens]
     if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]), let text = String(data: data, encoding: .utf8) { print(text) }

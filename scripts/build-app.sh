@@ -45,6 +45,14 @@ cat > "$app_dir/Contents/Info.plist" <<'PLIST'
 <key>NSHumanReadableCopyright</key><string>ScreensControl · Uso personal</string>
 </dict></plist>
 PLIST
+# The window and --diagnose show the version too; they must match Info.plist.
+plist_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_dir/Contents/Info.plist")"
+plist_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app_dir/Contents/Info.plist")"
+if ! grep -qF "\"version\": \"$plist_version\", \"build\": $plist_build," "$project_dir/Sources/ScreensControl/main.swift" ||
+   ! grep -qF "v$plist_version ($plist_build) · PERSONAL" "$project_dir/Sources/ScreensControl/ContentView.swift"; then
+    echo "main.swift (--diagnose) y ContentView.swift deben indicar la versión $plist_version (build $plist_build) de Info.plist." >&2
+    exit 1
+fi
 swift -module-cache-path "$CLANG_MODULE_CACHE_PATH" scripts/make-icon.swift "$project_dir/.build/AppIcon.iconset"
 cp "$project_dir/.build/AppIcon.icns" "$app_dir/Contents/Resources/AppIcon.icns"
 # Keep all Hardened Runtime protections enabled: no exception entitlements,

@@ -44,7 +44,7 @@ La compilación requiere Command Line Tools de Apple con Swift 5.9 o posterior, 
 xcode-select --install
 ```
 
-Para compilar 0.8.2, ejecuta el siguiente comando desde la carpeta del proyecto.
+Para compilar 0.8.3, ejecuta el siguiente comando desde la carpeta del proyecto.
 
 ```sh
 bash scripts/build-app.sh

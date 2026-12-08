@@ -113,7 +113,7 @@ struct ContentView: View {
                     .font(.system(size: 10)).foregroundStyle(muted).lineSpacing(3)
                 Divider().overlay(.white.opacity(0.04))
                 Button { ui.showInfo = true } label: { Label("Compatibilidad y atajos", systemImage: "info.circle").font(.system(size: 11)) }.buttonStyle(.plain).foregroundStyle(muted)
-                HStack { Text("v0.8.3 (12) · PERSONAL").tracking(1.4); Spacer(); Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5); Text("Local") }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
+                HStack { Text("v0.8.3 (13) · PERSONAL").tracking(1.4); Spacer(); Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5); Text("Local") }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
             }.padding(20).background(Color.black.opacity(0.12))
         }.background(Color.black.opacity(0.14))
     }
