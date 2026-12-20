@@ -1,4 +1,4 @@
-# Inventario y plan de funciones de ScreensControl 0.8.3
+# Inventario y plan de funciones de ScreensControl 0.8.4
 
 Referencia funcional revisada el 21 de octubre de 2026. Proyecto propio para uso personal, con interfaz y código independientes. V1 identifica funciones presentes en el código de esta entrega; su compatibilidad física depende del equipo y debe verificarse por monitor. V2 y V3 son objetivos pendientes. No implica compatibilidad universal ni paridad con Lunar.
 
@@ -65,7 +65,7 @@ El aviso aparece centrado en el tercio superior del área útil de un externo vi
 | Color | Atenuación por gamma, temperatura aproximada y ganancias RGB | V1 | Conservar/restaurar el estado previo y diferenciar software de hardware |
 | Energía | Switch global: pantallas apagadas y Mac activo | V1 | Reposo de pantallas de macOS y prevención de reposo automático del sistema; no cambiar ajustes permanentes |
 | Recuperación | Dos ciclos completos de desconectar/reconectar monitor externo | V1 | Observar monitores sin identificar el cable, ignorar duplicados y renumeraciones; despertar/restaurar tras el segundo ciclo; prueba física pendiente |
-| Recuperación | Tres pulsaciones de subir brillo en dos segundos | V1 | Observador pasivo, permiso explícito de entrada, contar DOWN/UP distintos e ignorar autorepeat; informar si falta autorización. Desde el build 14 el observador sólo existe mientras todas las pantallas están apagadas y 30 s después |
+| Recuperación | Tres pulsaciones de subir brillo en dos segundos | V1 | Observador pasivo, permiso explícito de entrada, contar DOWN/UP distintos e ignorar autorepeat; informar si falta autorización. Desde la 0.8.4 el observador sólo existe mientras todas las pantallas están apagadas y 30 s después |
 | Energía | Switch Mostrar imagen por monitor | V1 | Negro reversible por clic/Escape/atajo; última visible recupera en 60 segundos, otras pueden permanecer ocultas; no apaga retroiluminación |
 | Energía | Desconexión real de un monitor externo (0.8.3) | Desactivada | Programada y cubierta con pantallas simuladas, pero la app no la ofrece: en la prueba física el Samsung LC34G55T no volvió a dar imagen hasta desenchufar su fuente de alimentación. No reactivar sin una forma comprobada de despertar el monitor. |
 | Energía | Encender el monitor desconectado con teclado, trackpad o ratón (0.8.3) | Desactivada | Depende de la desconexión del monitor externo. |

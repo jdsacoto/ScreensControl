@@ -1,6 +1,23 @@
-# Validación de ScreensControl 0.8.3
+# Validación de ScreensControl 0.8.4
 
-## Tecla de recuperación: escucha sólo con todas las pantallas apagadas (build 14)
+## Publicación de 0.8.4 (build 15)
+
+Hecha el 20 de diciembre de 2026. El código es el del build 14, descrito en la sección siguiente; sólo cambian el número de versión y el de build.
+
+Comprobado:
+
+- `swift test --disable-sandbox`: 212 pruebas, 0 fallos. `bash scripts/test-portable.sh`: 212 pruebas, 5933 aserciones, 0 fallos.
+- `bash scripts/build-app.sh` generó la 0.8.4 (build 15) con firma verificada. `--diagnose` informó versión 0.8.4, build 15 y `readOnly: true`.
+- Con el build 14 instalado se fotografió la barra de menús con `screencapture`. El aviso de macOS, que el sistema llama «System & App Protection Override in use», dejó de estar en azul al no haber escucha. Quedó en blanco, sin número, hasta reiniciar el Mac; después ya no aparecía. Tras el reinicio la app se abrió sola al iniciar sesión y `CGGetEventTapList` no listaba ninguna escucha suya.
+- Ese mismo aviso se pone en azul mientras otra app inspecciona o maneja ScreensControl por accesibilidad; eso no depende de la app.
+
+Sin comprobar:
+
+- El observador real se ejercitó con el build 14 y no se repitió con el build 15.
+- El build 15 no se instaló en el Mac de pruebas.
+- Siguen sin probar el permiso de Monitorización de entrada tras el cambio de firma y las tres pulsaciones físicas con las pantallas apagadas.
+
+## Tecla de recuperación: escucha sólo con todas las pantallas apagadas (0.8.3, build 14)
 
 Hecho el 20 de diciembre de 2026. macOS 27.3 muestra en la barra de menús el aviso «Accessing keyboard and mouse» mientras una app mantiene una escucha de teclado. El build 13 la creaba al abrirse y la mantenía hasta salir: `CGGetEventTapList` la listaba a nombre de ScreensControl, de sólo lectura y con máscara `0x4000` (sólo teclas multimedia).
 

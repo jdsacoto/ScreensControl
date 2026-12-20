@@ -1,4 +1,4 @@
-# ScreensControl 0.8.3
+# ScreensControl 0.8.4
 
 App de barra de menú para macOS y uso personal, inspirada en las funciones de control de pantallas de Lunar. Implementación propia en SwiftUI/AppKit; el transporte DDC adapta código MIT de m1ddc con su atribución incluida. No utiliza código ni identidad visual de Lunar.
 
@@ -36,7 +36,7 @@ Las pruebas de protocolo, persistencia y procesos simulados no sustituyen las pr
 
 ## Descargar e instalar
 
-Descarga `ScreensControl-0.8.3-AppleSilicon.dmg` de la [release v0.8.3](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.3) para instalar sin compilador ni herramientas de desarrollo. El instalador requiere un Mac con Apple Silicon (arm64). El ejecutable declara macOS 13.0 como mínimo. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
+Descarga `ScreensControl-0.8.4-AppleSilicon.dmg` de la [release v0.8.4](https://github.com/jdsacoto/ScreensControl/releases/tag/v0.8.4) para instalar sin compilador ni herramientas de desarrollo. El instalador requiere un Mac con Apple Silicon (arm64). El ejecutable declara macOS 13.0 como mínimo. [Releases de ScreensControl](https://github.com/jdsacoto/ScreensControl/releases)
 
 1. Si ya hay otra copia abierta, desactiva **Abrir al iniciar sesión** si está activo y elige **Salir y restaurar** antes de reemplazarla. Configura el inicio automático desde la copia que conservarás en Aplicaciones.
 2. Descarga y abre el DMG; arrastra **ScreensControl.app** a **Aplicaciones**.
@@ -50,7 +50,7 @@ El inicio de sesión, los permisos y los perfiles personales pertenecen a cada M
 
 Las fuentes están en el [repositorio público jdsacoto/ScreensControl](https://github.com/jdsacoto/ScreensControl). Para compilarlas necesitas las Command Line Tools de Apple con Swift 5.9 o posterior (`xcode-select --install`). No tiene dependencias de código de red ni requiere cuenta de desarrollador para este uso local.
 
-Para compilar la versión 0.8.3, ejecuta el siguiente comando desde la carpeta del proyecto.
+Para compilar la versión 0.8.4, ejecuta el siguiente comando desde la carpeta del proyecto.
 
 ```sh
 bash scripts/build-app.sh
@@ -106,7 +106,7 @@ Teclado o ratón recuperan las pantallas de la forma normal. Como salida adicion
 
 Para activar la recuperación con el teclado, pulsa **Activar tecla de recuperación** y permite ScreensControl en **Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada**. Al volver a la app se comprueba el permiso y, al pulsar el botón, que la escucha se puede crear; el panel muestra entonces «Tecla de recuperación lista». Son tres pulsaciones distintas de la tecla con el icono de subir brillo dentro de dos segundos: mantenerla apretada no cuenta. Si usas F1/F2 como teclas de función, puede ser necesario Fn + F2 para enviar el evento de brillo.
 
-**Cuándo escucha (desde el build 14).** La app sólo escucha la tecla mientras ninguna pantalla muestra imagen: con **Pantallas apagadas · Mac activo** encendido, o cuando todas las pantallas están en negro, suspendidas, desconectadas o con un ajuste demasiado oscuro. Sigue escuchando 30 segundos después de que vuelva la imagen, para poder terminar las tres pulsaciones, y luego deja de hacerlo. Con una pantalla visible no hay escucha, así que macOS no muestra su aviso de «teclado y ratón» en la barra de menús y las tres pulsaciones no hacen nada; para eso está Control + Opción + Comando + R. Tampoco escucha cuando es macOS quien apaga las pantallas por inactividad: cualquier tecla las despierta. Si macOS no deja crear la escucha en ese momento, quedan el atajo y los dos ciclos de monitor externo. El DMG de la release v0.8.3 es el build 13, que escucha todo el tiempo.
+**Cuándo escucha (desde la 0.8.4).** La app sólo escucha la tecla mientras ninguna pantalla muestra imagen: con **Pantallas apagadas · Mac activo** encendido, o cuando todas las pantallas están en negro, suspendidas, desconectadas o con un ajuste demasiado oscuro. Sigue escuchando 30 segundos después de que vuelva la imagen, para poder terminar las tres pulsaciones, y luego deja de hacerlo. Con una pantalla visible no hay escucha, así que macOS no muestra su aviso de «teclado y ratón» en la barra de menús y las tres pulsaciones no hacen nada; para eso está Control + Opción + Comando + R. Tampoco escucha cuando es macOS quien apaga las pantallas por inactividad: cualquier tecla las despierta. Si macOS no deja crear la escucha en ese momento, quedan el atajo y los dos ciclos de monitor externo. Hasta la 0.8.3 la app escuchaba todo el tiempo que estaba abierta.
 
 La escucha es pasiva: no bloquea el ajuste normal de brillo ni registra texto o teclas de escritura. Esta recuperación despierta las pantallas, retira capas negras, restablece el color del sistema y asegura al menos un 50 % de brillo físico cuando ese control está disponible. No puede encender un monitor cuyo firmware haya dejado de aceptar DDC; en ese caso sigue haciendo falta su botón físico. El bloqueo de sesión o Entrada segura de macOS pueden impedir que el observador reciba eventos. El permiso para escuchar desde otras apps está documentado por [Apple](https://support.apple.com/en-md/guide/mac-help/mchl4cedafb6/mac).
 
