@@ -1,5 +1,26 @@
 # Validación de ScreensControl 0.8.3
 
+## Tecla de recuperación: escucha sólo con todas las pantallas apagadas (build 14)
+
+Hecho el 20 de diciembre de 2026. macOS 27.3 muestra en la barra de menús el aviso «Accessing keyboard and mouse» mientras una app mantiene una escucha de teclado. El build 13 la creaba al abrirse y la mantenía hasta salir: `CGGetEventTapList` la listaba a nombre de ScreensControl, de sólo lectura y con máscara `0x4000` (sólo teclas multimedia).
+
+- La escucha existe sólo mientras ninguna pantalla muestra imagen: con **Pantallas apagadas · Mac activo** encendido, o con todas las pantallas en negro, suspendidas, desconectadas o con un ajuste demasiado oscuro. Sigue 30 segundos después de que vuelva la imagen y luego se quita. La regla está en `RecoveryKeyListening`; la conecta `RecoveryKeyListeningController`.
+- Con una pantalla visible, tres pulsaciones de subir brillo ya no hacen nada. Control + Opción + Comando + R sigue funcionando siempre.
+- No escucha cuando macOS apaga las pantallas por inactividad, ni con una recuperación pendiente de una sesión anterior.
+- El panel dice «Tecla de recuperación lista» cuando hay permiso y no hay escucha. **Activar tecla de recuperación** crea la escucha un instante para comprobar que macOS la permite y la quita.
+
+Comprobado:
+
+- `swift test --disable-sandbox`: 212 pruebas, 0 fallos. `bash scripts/test-portable.sh`: 212 pruebas, 5933 aserciones, 0 fallos. Catorce pruebas nuevas cubren la regla, la cola de 30 segundos, un reloj inválido y el estado «todas apagadas» de la app en modo demostración.
+- Un ejecutable temporal ejercitó el observador real con las pantallas simuladas y consultó `CGGetEventTapList` tras cada paso: sin escucha con pantallas visibles; una escucha de sólo lectura con máscara `0x4000` al apagar todas; la misma durante la cola; ninguna al terminar la cola, con una sola pantalla en negro, tras la comprobación del botón y al salir. Se ejecutó desde una terminal con permiso de Monitorización de entrada.
+- `bash scripts/build-app.sh` generó la 0.8.3 (build 14) con firma verificada, instalada en `/Applications`. Con la app abierta y las pantallas visibles, `CGGetEventTapList` no lista ninguna escucha de ScreensControl. El inicio de sesión sigue activado (`sfltool dumpbtm`).
+
+Sin comprobar:
+
+- No se fotografió el aviso de macOS; que desaparece se deduce de que ya no hay escucha.
+- No se leyó en el build 14 instalado el estado del permiso de Monitorización de entrada. Los builds anteriores con firma ad hoc necesitaron revalidarlo.
+- No se probaron las tres pulsaciones físicas con las pantallas apagadas en el build 14.
+
 ## Correcciones del modo de tapa cerrada en 0.8.3 (build 13)
 
 Hechas el 7 de diciembre de 2026, a partir de la prueba física del build 12 que se describe más abajo:

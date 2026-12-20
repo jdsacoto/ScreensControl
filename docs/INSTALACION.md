@@ -36,7 +36,7 @@ Para la recuperación opcional con tres pulsaciones de subir brillo, utiliza **A
 
 El modo **Mac activo con la tapa cerrada** pide tu contraseña de administrador en el diálogo de macOS cada vez que lo enciendes. No instala ningún servicio: el proceso con privilegios termina al apagar el switch o al cerrarse la app, y devuelve el reposo normal.
 
-La escucha es pasiva y no sustituye las teclas de brillo para controlar monitores externos. La recuperación puede verse limitada por la pantalla bloqueada, Entrada segura o un teclado que envíe F2 en vez del evento de brillo. Los detalles y las otras vías de recuperación están en el [README](../README.md#uso-y-recuperación).
+La escucha es pasiva y no sustituye las teclas de brillo para controlar monitores externos. Desde el build 14 sólo existe mientras todas las pantallas están apagadas y 30 segundos después; con una pantalla visible, macOS no muestra su aviso de «teclado y ratón». La recuperación puede verse limitada por la pantalla bloqueada, Entrada segura o un teclado que envíe F2 en vez del evento de brillo. Los detalles y las otras vías de recuperación están en el [README](../README.md#uso-y-recuperación).
 
 ## Compilar desde fuentes como alternativa
 

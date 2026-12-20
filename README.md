@@ -13,7 +13,7 @@ App de barra de menú para macOS y uso personal, inspirada en las funciones de c
 - Sincronización voluntaria del porcentaje de brillo de la integrada con los externos.
 - Switch global **Pantallas apagadas · Mac activo**: reposo real de todas las pantallas mediante macOS, mientras una aserción de energía permite que continúe el trabajo con la tapa abierta.
 - Recuperación de emergencia tras dos ciclos completos de desconectar y reconectar un monitor externo. Restaura las pantallas y los ajustes de la app; no reinicia el Mac.
-- Recuperación opcional con **tres pulsaciones de subir brillo en dos segundos**, incluso desde otra app, con el permiso de Monitorización de entrada.
+- Recuperación opcional con **tres pulsaciones de subir brillo en dos segundos** mientras todas las pantallas están apagadas, incluso desde otra app, con el permiso de Monitorización de entrada.
 - Switch individual **Mostrar imagen**: negro reversible, sin apagar la retroiluminación. Si es la última pantalla visible vuelve automáticamente a los 60 segundos; si queda otra visible se mantiene hasta reactivarla. Clic, Escape o el atajo global permiten recuperar.
 - Switch **Desconectar pantalla** para trabajar sólo en el externo con la tapa abierta. Solicita a macOS retirar la integrada del escritorio y permite reconectarla desde cualquiera de los dos paneles.
 - Suspensión explícita por DDC de un monitor externo. Puede requerir su botón físico para encenderlo de nuevo.
@@ -104,7 +104,9 @@ Para trabajar con la laptop abierta y ambas pantallas sin iluminación, activa *
 
 Teclado o ratón recuperan las pantallas de la forma normal. Como salida adicional, desconecta y reconecta un monitor externo mediante su cable, espera a que macOS detecte cada cambio y repite el ciclo una segunda vez. Puede ser, por ejemplo, una conexión HDMI o USB-C a DisplayPort. La app solicita despertar, quita capas negras y restaura los valores de esta sesión. La recuperación detecta la desaparición y reaparición de monitores externos; no identifica el tipo de cable. Si el primer ciclo despierta macOS, el segundo sigue disponible durante dos minutos para completar la recuperación de emergencia. La reconexión física necesita verificarse con tu monitor/dock.
 
-Para activar la recuperación con el teclado, pulsa **Activar tecla de recuperación** y permite ScreensControl en **Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada**. Al volver a la app se comprueba el permiso; el panel sólo mostrará «activa» cuando el observador esté funcionando. Son tres pulsaciones distintas de la tecla con el icono de subir brillo dentro de dos segundos: mantenerla apretada no cuenta. Si usas F1/F2 como teclas de función, puede ser necesario Fn + F2 para enviar el evento de brillo.
+Para activar la recuperación con el teclado, pulsa **Activar tecla de recuperación** y permite ScreensControl en **Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada**. Al volver a la app se comprueba el permiso y, al pulsar el botón, que la escucha se puede crear; el panel muestra entonces «Tecla de recuperación lista». Son tres pulsaciones distintas de la tecla con el icono de subir brillo dentro de dos segundos: mantenerla apretada no cuenta. Si usas F1/F2 como teclas de función, puede ser necesario Fn + F2 para enviar el evento de brillo.
+
+**Cuándo escucha (desde el build 14).** La app sólo escucha la tecla mientras ninguna pantalla muestra imagen: con **Pantallas apagadas · Mac activo** encendido, o cuando todas las pantallas están en negro, suspendidas, desconectadas o con un ajuste demasiado oscuro. Sigue escuchando 30 segundos después de que vuelva la imagen, para poder terminar las tres pulsaciones, y luego deja de hacerlo. Con una pantalla visible no hay escucha, así que macOS no muestra su aviso de «teclado y ratón» en la barra de menús y las tres pulsaciones no hacen nada; para eso está Control + Opción + Comando + R. Tampoco escucha cuando es macOS quien apaga las pantallas por inactividad: cualquier tecla las despierta. Si macOS no deja crear la escucha en ese momento, quedan el atajo y los dos ciclos de monitor externo. El DMG de la release v0.8.3 es el build 13, que escucha todo el tiempo.
 
 La escucha es pasiva: no bloquea el ajuste normal de brillo ni registra texto o teclas de escritura. Esta recuperación despierta las pantallas, retira capas negras, restablece el color del sistema y asegura al menos un 50 % de brillo físico cuando ese control está disponible. No puede encender un monitor cuyo firmware haya dejado de aceptar DDC; en ese caso sigue haciendo falta su botón físico. El bloqueo de sesión o Entrada segura de macOS pueden impedir que el observador reciba eventos. El permiso para escuchar desde otras apps está documentado por [Apple](https://support.apple.com/en-md/guide/mac-help/mchl4cedafb6/mac).
 
@@ -116,14 +118,14 @@ Los sliders envían cambios continuamente mientras arrastras, sin esperar a solt
 
 | Atajo | Acción |
 | --- | --- |
-| Subir brillo tres veces en dos segundos | Recuperación de emergencia, con Monitorización de entrada activada |
+| Subir brillo tres veces en dos segundos | Recuperación de emergencia, con Monitorización de entrada activada y todas las pantallas apagadas |
 | Control + Opción + Comando + R | Recuperación de emergencia y brillo mínimo visible |
 | Control + Opción + Comando + D | Alternar la desconexión de la pantalla integrada |
 | Control + Opción + Comando + `−` | Bajar brillo de la pantalla bajo el cursor |
 | Control + Opción + Comando + `+` (tecla `=`) | Subir brillo de la pantalla bajo el cursor |
 | Clic o Escape en la capa negra | Reactivar esa pantalla |
 
-Los atajos usan posiciones de teclas ANSI; pueden variar en otros teclados. Las teclas multimedia no ajustan todavía los monitores externos; opcionalmente se observa subir brillo para la recuperación triple. No abras a la vez dos instancias reales: los atajos y la propiedad de los ajustes pueden entrar en conflicto.
+Los atajos usan posiciones de teclas ANSI; pueden variar en otros teclados. Las teclas multimedia no ajustan todavía los monitores externos; opcionalmente se observa subir brillo para la recuperación triple, sólo con todas las pantallas apagadas. No abras a la vez dos instancias reales: los atajos y la propiedad de los ajustes pueden entrar en conflicto.
 
 ## Compatibilidad y límites
 

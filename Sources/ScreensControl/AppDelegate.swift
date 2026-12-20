@@ -18,6 +18,7 @@ import Carbon
     private var wakeObservers: [NSObjectProtocol] = []
     private var topologyTimer: Timer?
     private let brightnessRecovery = BrightnessRecoveryKeyMonitor()
+    private var recoveryListening: RecoveryKeyListeningController?
     private var terminationInProgress = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -61,7 +62,7 @@ import Carbon
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { false }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        brightnessRecovery.start(requestPermission: false)
+        brightnessRecovery.refresh()
         loginItem.refresh()
         lidAwake.refresh()
     }
@@ -79,9 +80,14 @@ import Carbon
     private func configureBrightnessRecovery() {
         brightnessRecovery.onRecovery = { [weak self] in self?.store.emergencyRecoverDisplays() }
         brightnessRecovery.onStatusChange = { [weak self] status in self?.store.brightnessRecoveryStatus = status }
-        store.onEnableBrightnessRecovery = { [weak self] in self?.brightnessRecovery.start(requestPermission: true) }
-        brightnessRecovery.start(requestPermission: false)
+        // An explicit request also proves, once, that the listener can be created.
+        store.onEnableBrightnessRecovery = { [weak self] in self?.brightnessRecovery.refresh(requestPermission: true, verify: true) }
+        brightnessRecovery.refresh()
         store.brightnessRecoveryStatus = brightnessRecovery.status
+        // The key is observed only while no screen shows an image.
+        recoveryListening = RecoveryKeyListeningController(store: store) { [weak self] listen in
+            self?.brightnessRecovery.setWanted(listen)
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

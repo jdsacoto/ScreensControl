@@ -8,10 +8,16 @@ import ScreenCore
 /// events during Secure Input, the lock screen, another login session, or when a
 /// keyboard sends ordinary F2 instead of the system brightness media event.
 /// It neither consumes/modifies events nor registers or records other keys.
+///
+/// The tap exists only while the app wants the key observed: macOS shows its
+/// "keyboard and mouse" privacy indicator for as long as a tap exists, so the
+/// rest of the time there is none (see RecoveryKeyListening).
 @MainActor final class BrightnessRecoveryKeyMonitor {
     enum Status: Equatable {
         case inactive
         case permissionRequired
+        /// Permission granted; no tap because a screen is showing an image.
+        case standby
         case active
         case unavailable
     }
@@ -26,11 +32,25 @@ import ScreenCore
     private var source: CFRunLoopSource?
     private var sequence = BrightnessRecoverySequence()
     private var queuedRecovery: UUID?
+    private var wanted = false
+    /// The last attempt to create or re-enable the tap failed. Kept while
+    /// there is no tap, so the app can say so once a screen is visible again.
+    private var creationFailed = false
 
-    /// This does not prompt unless the caller explicitly requests permission.
+    /// Called when the screens go off or come back (see RecoveryKeyListening).
+    func setWanted(_ wanted: Bool) {
+        guard wanted != self.wanted else { return }
+        self.wanted = wanted
+        refresh()
+    }
+
+    /// Re-reads the permission and creates or removes the tap as wanted. This
+    /// does not prompt unless the caller explicitly requests permission.
+    /// `verify` proves that a tap can be created even when none is wanted, by
+    /// creating one and removing it at once: use it for an explicit user action.
     /// One session tap receives both our foreground events and background events,
     /// so there is no second NSEvent monitor that could count one press twice.
-    func start(requestPermission: Bool = false) {
+    func refresh(requestPermission: Bool = false, verify: Bool = false) {
         var allowed = CGPreflightListenEventAccess()
         if !allowed && requestPermission {
             _ = CGRequestListenEventAccess()
@@ -38,7 +58,17 @@ import ScreenCore
         }
         guard allowed else {
             tearDown()
+            creationFailed = false
             status = .permissionRequired
+            return
+        }
+        guard wanted else {
+            tearDown()
+            if verify {
+                creationFailed = !createTap()
+                tearDown()
+            }
+            status = creationFailed ? .unavailable : .standby
             return
         }
         if let tap {
@@ -48,9 +78,15 @@ import ScreenCore
             sequence.cancel()
             queuedRecovery = nil
             CGEvent.tapEnable(tap: tap, enable: true)
-            status = CGEvent.tapIsEnabled(tap: tap) ? .active : .unavailable
+            creationFailed = !CGEvent.tapIsEnabled(tap: tap)
+            status = creationFailed ? .unavailable : .active
             return
         }
+        creationFailed = !createTap()
+        status = creationFailed ? .unavailable : .active
+    }
+
+    private func createTap() -> Bool {
         // NX_SYSDEFINED is raw event type 14, not a regular keyDown/keyUp.
         let mask = CGEventMask(1) << 14
         guard let newTap = CGEvent.tapCreate(
@@ -59,24 +95,22 @@ import ScreenCore
             options: .listenOnly,
             eventsOfInterest: mask,
             callback: Self.callback,
-            userInfo: Unmanaged.passUnretained(self).toOpaque()) else {
-            status = .unavailable
-            return
-        }
+            userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return false }
         guard let newSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, newTap, 0) else {
             CFMachPortInvalidate(newTap)
-            status = .unavailable
-            return
+            return false
         }
         tap = newTap
         source = newSource
         CFRunLoopAddSource(CFRunLoopGetMain(), newSource, .commonModes)
         CGEvent.tapEnable(tap: newTap, enable: true)
-        if CGEvent.tapIsEnabled(tap: newTap) { status = .active }
-        else { tearDown(); status = .unavailable }
+        if CGEvent.tapIsEnabled(tap: newTap) { return true }
+        tearDown()
+        return false
     }
 
     func stop() {
+        wanted = false
         tearDown()
         status = .inactive
     }
@@ -137,7 +171,7 @@ import ScreenCore
                 return
             }
             CGEvent.tapEnable(tap: tap, enable: true)
-            if !CGEvent.tapIsEnabled(tap: tap) { tearDown(); status = .unavailable }
+            if !CGEvent.tapIsEnabled(tap: tap) { tearDown(); creationFailed = true; status = .unavailable }
             return
         }
         guard status == .active, type.rawValue == 14,

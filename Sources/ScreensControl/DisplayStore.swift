@@ -131,6 +131,19 @@ struct DisplayItem: Identifiable, Sendable {
         }.count
     }
     var hasSyncSource: Bool { displays.contains { $0.builtIn && !$0.disconnected && $0.backend == .apple } }
+    /// No screen shows an image, as far as the app knows: the screens-off mode
+    /// is on, or every screen is blacked out, suspended, disconnected or in a
+    /// dark adjustment. The brightness recovery key is observed only then.
+    var allScreensOff: Bool {
+        let screens = displays.filter { $0.disconnected || topology.kind($0.id) != .placeholder }.map { display in
+            RecoveryKeyListening.Screen(
+                blackedOut: display.blackedOut,
+                suspended: display.suspended || (2...5).contains(display.powerState ?? 1),
+                disconnected: display.disconnected,
+                darkAdjusted: darkAdjustments[display.id]?.identity == display.stableID)
+        }
+        return RecoveryKeyListening.allScreensOff(sleepModeOn: displaysSleepEnabled, screens: screens)
+    }
     var externalMonitorSummary: String {
         externalMonitorNames.isEmpty ? "Ningún monitor externo conectado" : externalMonitorNames.joined(separator: "\n")
     }

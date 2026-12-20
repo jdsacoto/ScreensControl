@@ -113,7 +113,7 @@ struct ContentView: View {
                     .font(.system(size: 10)).foregroundStyle(muted).lineSpacing(3)
                 Divider().overlay(.white.opacity(0.04))
                 Button { ui.showInfo = true } label: { Label("Compatibilidad y atajos", systemImage: "info.circle").font(.system(size: 11)) }.buttonStyle(.plain).foregroundStyle(muted)
-                HStack { Text("v0.8.3 (13) · PERSONAL").tracking(1.4); Spacer(); Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5); Text("Local") }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
+                HStack { Text("v0.8.3 (14) · PERSONAL").tracking(1.4); Spacer(); Circle().fill(Color.green.opacity(0.8)).frame(width: 5, height: 5); Text("Local") }.font(.system(size: 8, design: .monospaced)).foregroundStyle(muted)
             }.padding(20).background(Color.black.opacity(0.12))
         }.background(Color.black.opacity(0.14))
     }
@@ -212,13 +212,18 @@ struct ContentView: View {
             if store.brightnessRecoveryStatus == .active {
                 Label("Recuperación con tecla de brillo activa", systemImage: "checkmark.circle.fill")
                     .font(.system(size: 10)).foregroundStyle(Color.green.opacity(0.85))
+            } else if store.brightnessRecoveryStatus == .standby {
+                Label("Tecla de recuperación lista", systemImage: "checkmark.circle")
+                    .font(.system(size: 10)).foregroundStyle(Color.green.opacity(0.85))
+                Text("Sólo escucha la tecla mientras todas las pantallas están apagadas, y 30 s después.")
+                    .font(.system(size: 9)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
             } else if store.brightnessRecoveryStatus == .inactive || store.brightnessRecoveryStatus == .permissionRequired {
                 HStack(spacing: 14) {
                     Button("Activar tecla de recuperación") { store.enableBrightnessRecovery() }
                     Button("Permiso de teclado") { store.openBrightnessRecoverySettings() }
                         .buttonStyle(.link)
                 }.font(.system(size: 10)).controlSize(.small)
-                Text("macOS requiere Monitorización de entrada. Sólo se observa la tecla de brillo.")
+                Text("macOS requiere Monitorización de entrada. Sólo se observa la tecla de brillo, y sólo con todas las pantallas apagadas.")
                     .font(.system(size: 9)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
             } else if store.brightnessRecoveryStatus == .unavailable {
                 Text("La tecla de recuperación no está disponible; usa teclado/ratón, el monitor externo o ⌃⌥⌘R.")
